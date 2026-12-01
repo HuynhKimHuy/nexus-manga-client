@@ -1,0 +1,14 @@
+# Connect to ../nexus-manga-api/compose.prod.yaml without using its host port.
+# Start the backend production stack before starting the frontend.
+services:
+  web:
+    environment:
+      NEXUS_API_URL: ${BACKEND_API_URL:-http://api:3000}
+    networks:
+      - default
+      - backend
+
+networks:
+  backend:
+    external: true
+    name: ${BACKEND_NETWORK:-nexus-manga-production_default}

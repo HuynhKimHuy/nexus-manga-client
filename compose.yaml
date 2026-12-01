@@ -1,0 +1,19 @@
+services:
+  web:
+    image: ${NEXUS_IMAGE:-nexus-manga-client:production}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3001}:3000"
+    environment:
+      NEXUS_API_URL: ${NEXUS_API_URL:-http://host.docker.internal:3000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    stop_grace_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
