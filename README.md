@@ -46,6 +46,36 @@ Chạy với Node 22.18+ để hỗ trợ đọc TypeScript trực tiếp và `-
 
 ## Container production
 
+### Tự động phát hành lên GHCR
+
+Workflow `.github/workflows/production-image.yml` chạy khi push lên `main`
+hoặc chọn **Actions → Production image → Run workflow** trên nhánh `main`.
+Workflow chạy lint, TypeScript và test, build Docker image, kiểm tra healthcheck
+của container rồi push hai tag:
+
+- `ghcr.io/huynhkimhuy/nexus-manga-client:production`
+- `ghcr.io/huynhkimhuy/nexus-manga-client:sha-<commit SHA đầy đủ>`
+
+Workflow dùng `GITHUB_TOKEN` với quyền `packages: write`, không cần thêm
+Docker Hub token. Image được build cho Linux amd64 trên GitHub runner.
+Workflow chỉ phát hành image; cập nhật container trên máy production bằng
+các lệnh bên dưới sau khi workflow thành công.
+
+Trên máy production, đặt `NEXUS_IMAGE` trong `.env.production` thành tag
+`sha-...` của lần phát hành để có thể rollback chính xác, và cấu hình backend
+theo một trong hai chế độ bên dưới. Nếu package còn private, đăng nhập GHCR
+bằng tài khoản có quyền đọc package trước khi pull (`docker login ghcr.io`).
+
+```bash
+docker compose --env-file .env.production pull web
+docker compose --env-file .env.production up -d --no-build --wait web
+```
+
+Nếu dùng backend Compose, thêm `-f compose.yaml -f compose.backend.yaml`
+vào cả hai lệnh trên. Chưa có cấu hình tự động triển khai lên máy chủ.
+
+### Cấu trúc image
+
 Image dùng Node 24, build nhiều giai đoạn và Next.js `standalone`. Container
 chạy bằng user `node`, phục vụ cổng 3000 và có healthcheck qua `/favicon.ico`.
 Healthcheck chỉ kiểm tra frontend đang phục vụ HTTP, không kiểm tra backend.
