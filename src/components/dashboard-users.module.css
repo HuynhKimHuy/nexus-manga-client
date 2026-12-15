@@ -124,3 +124,14 @@
   .error { flex-wrap: wrap; padding: 20px; }
   .error .secondaryButton { margin-left: 40px; }
 }
+.tableScroll { overflow-x: auto; margin-top: 24px; }
+.table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+.table th { padding: 13px 14px; color: var(--theme-muted); font-weight: 600; background: var(--soft); white-space: nowrap; }
+.table td { padding: 16px 14px; border-bottom: 1px solid var(--line); line-height: 1.8; }
+.table td:first-child { min-width: 240px; overflow-wrap: anywhere; }
+.table td:not(:first-child) { white-space: nowrap; }
+.table td strong { display: block; font-weight: 600; }
+.table td code { display: block; font-size: 10px; color: var(--theme-muted); user-select: all; }
+.pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-top: 20px; }
+.pagination > span { font-size: 12px; color: var(--theme-muted); }
+.pagination > div { display: flex; gap: 8px; }

@@ -2,64 +2,101 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Check, CircleAlert, Copy, Fingerprint, Info, LockKeyhole, Mail, RefreshCw, Search, ShieldCheck, UserRound, Users } from "lucide-react";
-import { loadAdminUser } from "@/lib/admin";
-import type { AdminUserDetail } from "@/lib/admin-types";
+import { useEffect, useState, type FormEvent } from "react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleAlert, Copy, Mail, RefreshCw, Search, ShieldCheck, UserRound, Users, X } from "lucide-react";
+import { loadAdminUser, loadAdminUsers } from "@/lib/admin";
+import type { AdminUserDetail, AdminUserDirectory } from "@/lib/admin-types";
 import { useAuth } from "./auth-provider";
 import styles from "./dashboard-users.module.css";
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const roleName = (role: string) => role.toUpperCase() === "ADMIN" ? "Quản trị viên" : role.toUpperCase() === "USER" ? "Độc giả" : role;
 function date(value?: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "Chưa có dữ liệu";
-  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
+  return new Intl.DateTimeFormat("vi-VN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(value));
 }
-
+function statusName(value?: string) {
+  return value === "ACTIVE" ? "Đang hoạt động" : value === "BANNED" ? "Đã khóa" : "Chưa có dữ liệu";
+}
 function Avatar({ src, name }: { src?: string | null; name: string }) {
   const [failed, setFailed] = useState(false);
   return <span className={styles.avatar}>{src && !failed ? <Image src={src} alt={`Ảnh đại diện ${name}`} width={80} height={80} unoptimized onError={() => setFailed(true)} /> : name.charAt(0).toUpperCase()}</span>;
 }
 
 export function DashboardUsers() {
-  const { user } = useAuth();
   const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState({ search: "", page: 1 });
+  const [directory, setDirectory] = useState<AdminUserDirectory | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadAdminUsers(filter.page, filter.search).then((result) => {
+      if (cancelled) return;
+      if (result.error) setError(result.error);
+      else if (result.data) setDirectory(result.data);
+    }).catch(() => { if (!cancelled) setError("Chưa thể tải danh sách tài khoản. Vui lòng thử lại."); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [filter, attempt]);
+
+  function reload() { setError(""); setLoading(true); setAttempt((value) => value + 1); }
+  function changePage(page: number) { setError(""); setLoading(true); setFilter((value) => ({ ...value, page })); }
+  function search(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(""); setLoading(true); setSelectedId(null);
+    setFilter({ search: query.trim(), page: 1 });
+  }
+
+  return <div className={styles.page}>
+    <header className={styles.heading}>
+      <div><span className={styles.eyebrow}>THÀNH VIÊN NEXUS</span><h1>Quản lý tài khoản</h1><p>Danh sách các tài khoản đã đăng ký, sắp xếp mới nhất trước.</p></div>
+      <button className={styles.secondaryButton} type="button" onClick={reload} disabled={loading}><RefreshCw size={17} />Làm mới danh sách</button>
+    </header>
+    <section className={styles.directory} aria-labelledby="directory-title" aria-busy={loading}>
+      <div className={styles.sectionHeading}><span className={styles.sectionIcon}><Users size={21} /></span><div><h2 id="directory-title">Tài khoản đã đăng ký</h2><p>{!loading && !error && directory ? `${directory.meta.total} tài khoản${filter.search ? " phù hợp tìm kiếm" : " đã đăng ký"}` : "Theo dõi thời gian đăng ký, email, vai trò và trạng thái."}</p></div></div>
+      <form onSubmit={search} className={styles.searchForm}>
+        <label htmlFor="user-search" className={styles.fieldLabel}>Tìm theo email hoặc mã tài khoản</label>
+        <div className={styles.searchControls}><div className={styles.search}><Search size={19} /><input id="user-search" placeholder="Nhập email hoặc UUID…" value={query} maxLength={255} onChange={(event) => setQuery(event.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} /></div><button className={styles.primaryButton} disabled={loading}><Search size={17} />Tìm kiếm</button></div>
+      </form>
+      {error && <div className={styles.error} role="alert"><CircleAlert size={24} /><div><h3>Chưa thể tải danh sách tài khoản</h3><p>{error}</p></div><button className={styles.secondaryButton} onClick={reload}>Thử lại</button></div>}
+      {loading && <div className={styles.loading} role="status"><RefreshCw size={22} className="auth-spinner" /><strong>Đang tải tài khoản đã đăng ký…</strong></div>}
+      {!loading && !error && directory && <>
+        {directory.users.length ? <div className={styles.tableScroll}><table className={styles.table}>
+          <caption className="sr-only">Danh sách tài khoản đã đăng ký, mới nhất trước</caption>
+          <thead><tr><th scope="col">Email / Mã tài khoản</th><th scope="col">Vai trò</th><th scope="col">Trạng thái</th><th scope="col">Đăng ký lúc</th><th scope="col">Chi tiết</th></tr></thead>
+          <tbody>{directory.users.map((account) => <tr key={account.id}>
+            <td><strong>{account.email}</strong><code>{account.id}</code></td>
+            <td>{roleName(account.role)}</td><td>{statusName(account.status)}</td><td>{date(account.createdAt)}</td>
+            <td><button className={styles.refreshButton} aria-label={`Xem tài khoản ${account.email}`} onClick={() => setSelectedId(account.id)}>Xem<ArrowRight size={15} /></button></td>
+          </tr>)}</tbody>
+        </table></div> : <div className={styles.loading}><Users size={28} /><strong>{filter.search ? "Không tìm thấy tài khoản phù hợp" : "Chưa có tài khoản trên trang này"}</strong><p>{filter.search ? "Thử tìm bằng email hoặc mã tài khoản khác." : "Tài khoản mới sẽ xuất hiện sau khi đăng ký. Bạn có thể làm mới danh sách hoặc quay lại trang trước."}</p></div>}
+        <nav className={styles.pagination} aria-label="Phân trang tài khoản"><span>Trang {directory.meta.page} / {Math.max(1, directory.meta.totalPages)} · {directory.meta.total} tài khoản</span><div><button className={styles.secondaryButton} disabled={directory.meta.page <= 1} onClick={() => changePage(directory.meta.page - 1)}><ChevronLeft size={16} />Trước</button><button className={styles.secondaryButton} disabled={directory.meta.page >= directory.meta.totalPages} onClick={() => changePage(directory.meta.page + 1)}>Sau<ChevronRight size={16} /></button></div></nav>
+      </>}
+    </section>
+    {selectedId && <AccountDetail key={selectedId} userId={selectedId} onClose={() => setSelectedId(null)} />}
+  </div>;
+}
+
+function AccountDetail({ userId, onClose }: { userId: string; onClose: () => void }) {
+  const { user } = useAuth();
   const [detail, setDetail] = useState<AdminUserDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [validation, setValidation] = useState("");
-  const [selectedId, setSelectedId] = useState(user?.id ?? "");
   const [attempt, setAttempt] = useState(0);
   const [copyMessage, setCopyMessage] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  const targetId = selectedId || user?.id;
-
   useEffect(() => {
-    if (!targetId) return;
     let cancelled = false;
-    loadAdminUser(targetId).then((result) => {
+    loadAdminUser(userId).then((result) => {
       if (cancelled) return;
       if (result.error) setError(result.error);
-      else if (result.data) { setDetail(result.data); setError(""); }
+      else if (result.data) setDetail(result.data);
     }).catch(() => { if (!cancelled) setError("Chưa thể tải tài khoản. Vui lòng thử lại."); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [targetId, attempt]);
-
-  function loadAccount(id: string) {
-    setValidation(""); setError(""); setCopyMessage(""); setLoading(true); setDetail(null);
-    setSelectedId(id); setAttempt((value) => value + 1);
-  }
-  function lookup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const target = query.trim();
-    if (!uuid.test(target)) { setValidation("Mã người dùng chưa hợp lệ. Hãy nhập đầy đủ UUID gồm 36 ký tự."); input.current?.focus(); return; }
-    loadAccount(target);
-  }
-  function showCurrent() {
-    if (!user) return;
-    setQuery(""); loadAccount(user.id);
-  }
+  }, [userId, attempt]);
+  function retry() { setError(""); setLoading(true); setAttempt((value) => value + 1); }
   async function copyId() {
     if (!account) return;
     try { await navigator.clipboard.writeText(account.id); setCopyMessage("Đã sao chép mã người dùng."); }
@@ -70,31 +107,13 @@ export function DashboardUsers() {
   const name = profile?.displayName || account?.email.split("@")[0] || "Người dùng";
   const isSelf = account?.id.toLowerCase() === user?.id.toLowerCase();
   const knownVerification = account && "emailVerifiedAt" in account;
-  const statusName = account?.status === "ACTIVE" ? "Đang hoạt động" : account?.status === "BANNED" ? "Đã khóa" : "Chưa có dữ liệu";
   const statusStyle = account?.status === "ACTIVE" ? styles.active : account?.status === "BANNED" ? styles.banned : "";
 
-  return <div className={styles.page}>
-    <header className={styles.heading}>
-      <div><span className={styles.eyebrow}>THÀNH VIÊN NEXUS</span><h1>Quản lý người dùng</h1><p>Tra cứu hồ sơ và nắm nhanh thông tin tài khoản.</p></div>
-      <button className={styles.secondaryButton} type="button" onClick={showCurrent} disabled={loading || !user}><UserRound size={17} />Tài khoản của tôi</button>
-    </header>
-
-    <section className={styles.directory} aria-labelledby="directory-title">
-      <div className={styles.sectionHeading}><span className={styles.sectionIcon}><Search size={21} /></span><div><h2 id="directory-title">Tra cứu người dùng</h2><p>Nhập mã người dùng để xem thông tin chi tiết.</p></div><span className={styles.readBadge}><LockKeyhole size={13} />Chỉ xem</span></div>
-      <form onSubmit={lookup} className={styles.searchForm}>
-        <label htmlFor="user-search" className={styles.fieldLabel}>Mã người dùng <span>UUID</span></label>
-        <div className={styles.searchControls}><div className={styles.search} data-invalid={!!validation}><Fingerprint size={19} /><input id="user-search" ref={input} aria-invalid={!!validation} aria-describedby={validation ? "user-search-error" : "user-search-help"} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value={query} onChange={(event) => { setQuery(event.target.value); setValidation(""); }} disabled={loading} autoCapitalize="none" autoComplete="off" spellCheck={false} /></div><button className={styles.primaryButton} disabled={loading || !query.trim()}>{loading ? <RefreshCw size={16} className="auth-spinner" /> : <Search size={17} />}{loading ? "Đang tải…" : "Tra cứu"}</button></div>
-        {validation ? <p className={styles.validation} id="user-search-error" role="alert"><CircleAlert size={14} />{validation}</p> : <p className={styles.help} id="user-search-help">Dùng mã UUID gồm 36 ký tự, bao gồm cả dấu gạch nối.</p>}
-      </form>
-      <div className={styles.scope}><Info size={15} /><p>Hiện hỗ trợ tra cứu từng tài khoản. Danh sách thành viên và thao tác phân quyền sẽ được bổ sung sau.</p></div>
-    </section>
-
-    <div className={styles.resultHeading}><h2><Users size={18} />{isSelf ? "Hồ sơ của bạn" : "Kết quả tra cứu"}</h2>{account && <button className={styles.refreshButton} onClick={() => loadAccount(account.id)}><RefreshCw size={14} />Làm mới</button>}</div>
-    <div aria-busy={loading}>
-      {error && <div className={styles.error} role="alert"><span className={styles.errorIcon}><CircleAlert size={24} /></span><div><h3>Chưa thể hiển thị tài khoản</h3><p>{error}</p></div><button className={styles.secondaryButton} onClick={() => targetId && loadAccount(targetId)}><RefreshCw size={15} />Thử lại</button></div>}
-      {loading && <div className={styles.loading} role="status"><RefreshCw size={22} className="auth-spinner" /><strong>Đang tải thông tin người dùng</strong><p>Hồ sơ và trạng thái tài khoản sẽ hiển thị tại đây.</p><div className={styles.skeleton} aria-hidden="true"><span /><span /><span /></div></div>}
-      {!loading && !account && !error && <div className={styles.loading}><Users size={28} /><strong>Tra cứu một người dùng</strong><p>Nhập mã UUID ở trên hoặc mở tài khoản của bạn để bắt đầu.</p></div>}
-
+  return <section aria-label="Chi tiết tài khoản" aria-busy={loading}>
+    <div className={styles.resultHeading}><h2><UserRound size={18} />Chi tiết tài khoản</h2><button className={styles.refreshButton} onClick={onClose}><X size={16} />Đóng chi tiết</button></div>
+    <div>
+      {error && <div className={styles.error} role="alert"><CircleAlert size={24} /><div><h3>Chưa thể hiển thị tài khoản</h3><p>{error}</p></div><button className={styles.secondaryButton} onClick={retry}>Thử lại</button></div>}
+      {loading && <div className={styles.loading} role="status"><RefreshCw size={22} className="auth-spinner" /><strong>Đang tải chi tiết tài khoản…</strong></div>}
       {account && <div className={styles.detailGrid}>
         <section className={styles.profile} aria-labelledby="profile-title">
           <div className={styles.profileCover} aria-hidden="true"><Users size={90} strokeWidth={.7} /></div>
@@ -109,7 +128,7 @@ export function DashboardUsers() {
 
         <div className={styles.accountDetails}>
           <div className={styles.overview}>
-            <div className={`${styles.stat} ${statusStyle}`}><span className={styles.statLabel}><span className={styles.statusDot} />Trạng thái</span><strong>{statusName}</strong></div>
+            <div className={`${styles.stat} ${statusStyle}`}><span className={styles.statLabel}><span className={styles.statusDot} />Trạng thái</span><strong>{statusName(account.status)}</strong></div>
             <div className={styles.stat}><span className={styles.statLabel}><Mail size={15} />Email</span><strong>{knownVerification ? account.emailVerifiedAt ? <><Check size={15} />Đã xác minh</> : "Chưa xác minh" : "Chưa có dữ liệu"}</strong></div>
           </div>
           <section className={styles.facts} aria-labelledby="account-title">
@@ -127,5 +146,5 @@ export function DashboardUsers() {
         </div>
       </div>}
     </div>
-  </div>;
+  </section>;
 }

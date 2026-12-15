@@ -212,7 +212,7 @@ test("every admin entry point denies anonymous requests even with a forged acces
   values.set("nexus-manga:access", token);
   globalThis.fetch = () => assert.fail("Anonymous requests must never reach the backend");
   const calls = [
-    () => admin.loadAdminCatalog(), () => admin.saveAdminManga(null, mangaForm()),
+    () => admin.loadAdminUsers(), () => admin.loadAdminCatalog(), () => admin.saveAdminManga(null, mangaForm()),
     () => admin.saveAdminComicType(mangaId, "manga"),
     () => admin.uploadAdminCover(mangaId, new FormData()), () => admin.saveAdminGenre(null, new FormData()),
     () => admin.loadAdminChapters(mangaId), () => admin.saveAdminChapter(mangaId, null, new FormData()),
@@ -224,6 +224,7 @@ test("every admin entry point denies anonymous requests even with a forged acces
 
 test("a reader cannot read admin lists or mutate content", async () => {
   session("USER", () => assert.fail("Non-admin must not access content endpoints"));
+  assert.match((await admin.loadAdminUsers()).error, /quản trị viên/);
   assert.match((await admin.loadAdminCatalog()).error, /quản trị viên/);
   assert.match((await admin.loadAdminUser(mangaId)).error, /quản trị viên/);
   assert.match((await admin.deleteAdminRecord("manga", mangaId)).error, /quản trị viên/);
@@ -530,4 +531,29 @@ test("quick classification rejects invalid IDs and types and reports failed save
   for (const value of ["mangua", "webtoon", "", "constructor"]) assert.ok((await admin.saveAdminComicType(mangaId, value)).error);
   session("ADMIN", () => new Response(null, { status: 503 }));
   assert.match((await admin.saveAdminComicType(mangaId, "manhwa")).error, /503/);
+});
+
+
+test("admin account directory preserves pagination and safely encodes email search", async () => {
+  const accounts = [{ id: chapterId, email: "new+reader@example.com", role: "USER", status: "ACTIVE" }];
+  const meta = { page: 2, limit: 20, total: 21, totalPages: 2 };
+  session("ADMIN", (url, config) => {
+    const request = new URL(url);
+    assert.equal(request.pathname, "/api/v1/users");
+    assert.equal(request.searchParams.get("page"), "2");
+    assert.equal(request.searchParams.get("limit"), "20");
+    assert.equal(request.searchParams.get("search"), "new+reader@example.com");
+    assert.equal(config.cache, "no-store");
+    return new Response(JSON.stringify({ data: accounts, meta }));
+  });
+  assert.deepEqual(await admin.loadAdminUsers(2, " new+reader@example.com "), { data: { users: accounts, meta } });
+});
+
+test("admin account directory rejects invalid filters and surfaces backend errors", async () => {
+  session("ADMIN", () => assert.fail("Invalid filters must not reach the directory endpoint"));
+  for (const [page, search] of [[0, ""], [1.5, ""], [1000001, ""], [1, "x".repeat(256)], [1, null]]) {
+    assert.ok((await admin.loadAdminUsers(page, search)).error);
+  }
+  session("ADMIN", () => new Response(null, { status: 403 }));
+  assert.match((await admin.loadAdminUsers()).error, /quyền quản trị/);
 });

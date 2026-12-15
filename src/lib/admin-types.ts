@@ -28,5 +28,9 @@ export interface AdminUserProfile {
   updatedAt?: string;
 }
 export interface AdminUserDetail { account: AdminUser; profile: AdminUserProfile | null; profileUnavailable: boolean }
+export interface AdminUserDirectory {
+  users: AdminUser[];
+  meta: { page: number; limit: number; total: number; totalPages: number };
+}
 export interface AdminFailure { error: string; code?: string; status?: number; requestId?: string; uncertain?: boolean }
 export type AdminResult<T> = { data: T; error?: never; warning?: string } | (AdminFailure & { data?: never; warning?: never });

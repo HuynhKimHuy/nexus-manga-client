@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { isComicType } from "./comic-types.mjs";
 import { apiBase } from "./api-base.mjs";
 import { restoreSession } from "./auth";
-import type { AdminChapter, AdminGenre, AdminManga, AdminPage, AdminResult, AdminUser, AdminUserDetail, AdminUserProfile } from "./admin-types";
+import type { AdminChapter, AdminGenre, AdminManga, AdminPage, AdminResult, AdminUser, AdminUserDetail, AdminUserDirectory, AdminUserProfile } from "./admin-types";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function id(value: string) {
@@ -34,7 +34,7 @@ class AdminApiError extends Error {
   }
 }
 
-async function request<T>(token: string, path: string, method = "GET", body?: object | FormData): Promise<T> {
+async function request<T>(token: string, path: string, method = "GET", body?: object | FormData, withMeta = false): Promise<T> {
   const multipart = body instanceof FormData;
   const response = await fetch(`${apiBase()}${path}`, {
     method, headers: { Authorization: `Bearer ${token}`, ...(!multipart && body ? { "Content-Type": "application/json" } : {}) },
@@ -66,6 +66,7 @@ async function request<T>(token: string, path: string, method = "GET", body?: ob
   }
   if (response.status === 204) return null as T;
   const result = await response.json();
+  if (withMeta) return result;
   return result.data ?? result;
 }
 
@@ -109,6 +110,16 @@ export async function loadAdminCatalog(): Promise<AdminResult<{ mangas: AdminMan
       mangas.push(...payload.data); totalPages = payload.meta.totalPages;
     }
     return { mangas, genres: await request<AdminGenre[]>(token, "/genres") };
+  });
+}
+
+export async function loadAdminUsers(page = 1, search = ""): Promise<AdminResult<AdminUserDirectory>> {
+  return result(async (token) => {
+    if (!Number.isSafeInteger(page) || page < 1 || page > 1_000_000 || typeof search !== "string" || search.length > 255) throw new Error("Bộ lọc tài khoản không hợp lệ.");
+    const params = new URLSearchParams({ page: String(page), limit: "20" });
+    if (search.trim()) params.set("search", search.trim());
+    const response = await request<{ data: AdminUser[]; meta: AdminUserDirectory["meta"] }>(token, `/users?${params}`, "GET", undefined, true);
+    return { users: response.data, meta: response.meta };
   });
 }
 
