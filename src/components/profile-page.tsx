@@ -20,14 +20,18 @@ import { AccountLayout } from "./account-layout";
 import { Modal } from "./modal";
 import { ReaderPreferences } from "./reader-preferences";
 import "./reader.css";
+import { AuthPanel } from "./auth-panel";
+import { useAuth } from "./auth-provider";
 
 export function ProfilePage() {
   const params = useSearchParams();
+  const { user } = useAuth();
   const { personal, updatePersonal, toast } = useApp();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(personal.profile.name);
   const [bio, setBio] = useState(personal.profile.bio);
   const settingsView = params.get("tab") === "settings";
+  const registering = params.get("mode") === "register";
   const settings = personal.settings;
   const updateSettings = (values: Partial<typeof settings>) =>
     updatePersonal((current) => ({
@@ -40,11 +44,11 @@ export function ProfilePage() {
       <div className="page-heading account-heading">
         <div>
           <span className="eyebrow">KHÔNG GIAN CỦA BẠN</span>
-          <h1>{settingsView ? "Cài đặt" : "Tài khoản"}</h1>
+          <h1>{settingsView ? "Cài đặt" : user ? "Tài khoản" : registering ? "Đăng ký" : "Đăng nhập"}</h1>
           <p>
             {settingsView
               ? "Một trải nghiệm đọc theo cách của riêng bạn."
-              : "Một chút về bạn và những hành trình đã qua."}
+              : user ? "Một chút về bạn và những hành trình đã qua." : registering ? "Bắt đầu hành trình khám phá những câu chuyện mới." : "Trở lại với những câu chuyện bạn yêu thích."}
           </p>
         </div>
         {settingsView ? (
@@ -53,14 +57,15 @@ export function ProfilePage() {
           <UserRound size={29} strokeWidth={1.3} />
         )}
       </div>
-      {!settingsView && (
+      {!settingsView && <AuthPanel key={registering ? "register" : "login"} registering={registering} />}
+      {!settingsView && user && (
         <>
           <section className="profile-overview">
             <div className="profile-avatar">
               <UserRound size={44} strokeWidth={1.25} />
             </div>
             <div className="profile-identity">
-              <span className="eyebrow">ĐỘC GIẢ NEXUS</span>
+              <span className="eyebrow">HỒ SƠ TRÊN THIẾT BỊ</span>
               <h2>{personal.profile.name}</h2>
               <p>{personal.profile.bio}</p>
             </div>

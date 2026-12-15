@@ -14,7 +14,9 @@ import {
   Share2,
   Star,
 } from "lucide-react";
+import { comicTypeLabels } from "@/lib/comic-types.mjs";
 import { chapterHref, compactNumber, statusLabels } from "@/lib/types";
+import type { Chapter } from "@/lib/types";
 import { useApp, useChapters } from "./providers";
 import {
   CatalogBoundary,
@@ -25,13 +27,15 @@ import {
   SectionHeading,
 } from "./ui";
 
-export function MangaDetail({ id }: { id: string }) {
+type InitialChapters = { data: Chapter[]; error?: string };
+
+export function MangaDetail({ id, initialChapters }: { id: string; initialChapters?: InitialChapters }) {
   const { mangas } = useApp();
   const manga = mangas.find((item) => item.id === id);
   return (
     <CatalogBoundary>
       {manga ? (
-        <DetailContent key={id} id={id} />
+        <DetailContent key={id} id={id} initialChapters={initialChapters} />
       ) : (
         <div className="container">
           <EmptyState
@@ -46,9 +50,9 @@ export function MangaDetail({ id }: { id: string }) {
   );
 }
 
-function DetailContent({ id }: { id: string }) {
-  const { mangas, personal, toggleFollow, toast } = useApp();
-  const { chapters, loading, error, retry } = useChapters(id);
+function DetailContent({ id, initialChapters }: { id: string; initialChapters?: InitialChapters }) {
+  const { mangas, personal, toggleFollow, toast, comicTypes } = useApp();
+  const { chapters, loading, error, retry } = useChapters(id, undefined, initialChapters);
   const [chapterQuery, setChapterQuery] = useState("");
   const [ascending, setAscending] = useState(false);
   const [limit, setLimit] = useState(20);
@@ -91,7 +95,7 @@ function DetailContent({ id }: { id: string }) {
       <div className="breadcrumb">
         <Link href="/">Trang chủ</Link>
         <ChevronRight size={12} />
-        <Link href="/browse">Manga</Link>
+        <Link href="/browse">Truyện</Link>
         <ChevronRight size={12} />
         <span>{manga.title}</span>
       </div>
@@ -99,7 +103,7 @@ function DetailContent({ id }: { id: string }) {
         <Cover manga={manga} className="detail-cover" priority />
         <div className="detail-info">
           <span className="eyebrow">
-            MANGA {manga.year && ` / ${manga.year}`}
+            {comicTypes.find((type) => type.value === manga.comicType)?.label ?? comicTypeLabels[manga.comicType]} {manga.year && ` / ${manga.year}`}
           </span>
           <h1>{manga.title}</h1>
           {manga.alternateTitle && (
@@ -123,6 +127,7 @@ function DetailContent({ id }: { id: string }) {
             </span>
           </div>
           <dl className="metadata">
+            <div><dt>Loại truyện</dt><dd><Link href={`/browse?comicType=${manga.comicType}`}>{comicTypes.find((type) => type.value === manga.comicType)?.label ?? comicTypeLabels[manga.comicType]}</Link></dd></div>
             <div>
               <dt>Tác giả</dt>
               <dd>{manga.author || "Đang cập nhật"}</dd>

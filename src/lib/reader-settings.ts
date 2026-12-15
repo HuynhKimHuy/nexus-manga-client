@@ -46,6 +46,15 @@ export function bookImageWindow(first: number, last: number, count: number) {
   return { start: Math.max(0, first - 3), end: Math.min(count - 1, last + 1) };
 }
 
+// Intro banners must not determine the paper shape of later manga pages.
+// For a mixed spread, fit the narrower page so portrait artwork stays readable.
+export function bookPageRatio(ratios: readonly (number | undefined)[]) {
+  const valid = ratios.filter((ratio): ratio is number =>
+    ratio !== undefined && Number.isFinite(ratio) && ratio > 0,
+  );
+  return valid.length ? Math.min(...valid) : 764 / 1200;
+}
+
 export function pageArrow(key: string, direction: ReaderSettings["direction"]) {
   if (key !== "ArrowLeft" && key !== "ArrowRight") return 0;
   return key === (direction === "rtl" ? "ArrowLeft" : "ArrowRight") ? 1 : -1;

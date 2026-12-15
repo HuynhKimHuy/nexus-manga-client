@@ -1,0 +1,136 @@
+.shell {
+  --background: var(--site-background, #fffcf7);
+  --foreground: var(--site-foreground, #223c32);
+  --line: var(--site-line, #e9e7dd);
+  --soft: var(--site-soft, #f5f3eb);
+  background: var(--background);
+  color: var(--foreground);
+  min-height: 100vh;
+}
+
+.shell :global(.site-header) { background: var(--background); }
+.shell :global(.desktop-nav > a.active) { color: var(--theme-ink, #244e3d); }
+.shell :global(.desktop-nav > a.active)::after { background: #ba2537; }
+.shell :global(.header-search) { background: var(--theme-surface, #f4f1e9); border-color: var(--theme-border, #e9e4d8); }
+.shell :global(.button.primary) { background: #244e3d; border-color: #244e3d; }
+.shell :global(.button.primary:hover:not(:disabled)) { background: #35664f; }
+.shell :global(.card-label) { background: #8e343b; color: #fff; }
+.shell :global(.continue-strip) { background: var(--theme-surface, #eef3eb); border-color: var(--theme-border, #dce6d8); }
+.shell :global(.genre-section) { background: var(--theme-surface, #f1f3e9); border-color: var(--theme-border, #e1e6d6); }
+.shell :global(.site-footer) { background: var(--theme-surface, #f5f2e9); border-color: var(--theme-border, #e7e1d4); }
+.shell :global(.feature-hero) { border-radius: 10px; }
+.shell :global(.hero-dots button.active)::after { background: #fff; }
+.shell :global(.mr-preferences) {
+  --mr-panel: var(--theme-surface, #fff);
+  --mr-line: var(--line);
+  --mr-ink: var(--foreground);
+  --mr-muted: var(--theme-muted, #777);
+}
+
+.logo {
+  display: block;
+  width: 194px;
+  height: auto;
+  background: transparent;
+  border-radius: 7px;
+  padding: 2px 7px;
+}
+
+.greeting {
+  display: flex;
+  position: relative;
+  align-items: center;
+  height: 40px;
+  color: #fff;
+  background: #bb1830;
+  border-bottom: 1px solid #a71128;
+}
+.marquee { overflow: hidden; flex: 1; min-width: 0; mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.track {
+  display: flex;
+  width: max-content;
+  animation: christmas-greeting 42s linear infinite;
+}
+.trackGroup { display: flex; flex-shrink: 0; min-width: 100vw; justify-content: space-around; }
+.trackGroup > span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-width: 340px;
+  padding-inline: 24px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.christmasIcon { color: #fff; }
+.greetingItem:nth-child(even) .christmasIcon { color: #fff; }
+.greetingSnowflake { color: #ffe0a3; }
+.paused { animation-play-state: paused; }
+.motionButton {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 39px;
+  border-left: 1px solid #ffffff30;
+}
+.motionButton:hover { background: #ffffff1a; }
+
+.welcome { margin-bottom: 22px; }
+.welcome p { font-size: 18px; font-weight: 650; color: var(--foreground); }
+.welcome > span { display: block; margin-top: 4px; font-size: 12px; color: var(--theme-muted, #777); }
+
+.snow {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+.snow i {
+  position: absolute;
+  top: -10px;
+  left: var(--left);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 3px #71869c80;
+  opacity: .75;
+  animation: snowfall var(--duration) var(--delay) linear infinite;
+}
+@keyframes christmas-greeting { to { transform: translateX(-50%); } }
+@keyframes snowfall {
+  from { transform: translate3d(0, -10px, 0); }
+  to { transform: translate3d(var(--drift), calc(100dvh + 20px), 0); }
+}
+@media (max-width: 520px) {
+  .logo { width: 130px; padding: 2px 5px; }
+  .shell :global(.header-inner) { gap: 10px; }
+  .welcome p { font-size: 16px; }
+  .welcome > span { font-size: 11px; }
+  .snow i:nth-child(even) { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snow { display: none; }
+  .track { animation: none; width: 100%; }
+  .trackGroup { width: 100%; min-width: 0; }
+  .trackGroup > span { min-width: 0; width: 100%; padding-inline: 8px; gap: 10px; }
+  .trackGroup > span:not(:first-child), .trackGroup + .trackGroup, .motionButton { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) and (max-width: 380px) {
+  .greetingItem { font-size: 11px; gap: 7px; }
+  .greetingSnowflake { display: none; }
+}
+
+.logoDark { display: none; }
+:global([data-theme="dark"]) .logoLight { display: none; }
+:global([data-theme="dark"]) .logoDark { display: block; }
+
+.shell :global(.card-art .cover) { transition: box-shadow .25s ease; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .shell :global(.manga-card:hover .cover) { box-shadow: 0 10px 24px #0284c72b; }
+}

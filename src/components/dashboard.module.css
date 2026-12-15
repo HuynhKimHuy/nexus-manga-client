@@ -1,0 +1,82 @@
+.dashboard { padding-bottom: 32px; }
+.quickActions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 26px; }
+.rowActions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rowActions :global(.button) { font-size: 12px; padding: 8px 10px; white-space: nowrap; }
+.heading { display: flex; justify-content: space-between; align-items: center; gap: 20px; margin-bottom: 30px; }
+.heading h1 { font-size: clamp(28px, 3.2vw, 43px); line-height: 1.3; letter-spacing: -1.8px; margin: 12px 0; font-weight: 650; }
+.heading h1 em { font-family: Georgia, serif; font-weight: 400; color: var(--anime-accent); }
+.heading p { font-size: 12px; line-height: 1.8; }
+.heading p, .panelHeading p, .stat p, .footnote { color: var(--theme-muted, #69738a); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; margin-bottom: 24px; }
+.stat, .panel { background: var(--theme-surface, #fff); border: 1px solid var(--line); border-radius: 8px; }
+.stat { position: relative; overflow: hidden; padding: 22px; border-top: 3px solid #b4a0e7; }
+.stat:nth-child(2) { border-top-color: #72b0a2; }
+.stat:nth-child(3) { border-top-color: #d4ad72; }
+.stat:nth-child(4) { border-top-color: #93b2ce; }
+.stat > div > span { font-size: 11px; font-weight: 500; }
+.stat > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 600; }
+.stat svg { color: var(--anime-accent, #7050d9); }
+.stat > strong { letter-spacing: -1.3px; display: block; font-size: clamp(26px, 3vw, 36px); line-height: 1.3; margin: 18px 0 8px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.stat p { font-size: 10px; }
+.overview { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px; }
+.panel { padding: 24px; min-width: 0; }
+.panelHeading { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 24px; }
+.panelHeading h2 { font-size: 16px; margin-bottom: 5px; }
+.panelHeading p { font-size: 11px; }
+.badge { display: inline-block; border-radius: 6px; padding: 5px 9px; font-size: 12px; background: var(--soft); white-space: nowrap; }
+.badge.ongoing { box-shadow: inset 3px 0 var(--anime-accent, #7050d9); }
+.badge.completed { box-shadow: inset 3px 0 #329b8a; }
+.badge.hiatus { box-shadow: inset 3px 0 #c3933e; }
+.badge.cancelled { box-shadow: inset 3px 0 #a2778d; }
+.statuses { display: grid; gap: 22px; }
+.statusLabel { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 9px; font-size: 13px; }
+.statusLabel small { color: var(--theme-muted); font-weight: 400; }
+.track { height: 8px; border-radius: 20px; background: var(--soft); overflow: hidden; }
+.track span { display: block; height: 100%; border-radius: inherit; background: var(--anime-accent, #7050d9); }
+.track .completed { background: #329b8a; }
+.track .hiatus { background: #c3933e; }
+.track .cancelled { background: #a2778d; }
+.top { list-style: none; margin: 0; padding: 0; }
+.top li + li { border-top: 1px solid var(--line); }
+.top a { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
+.top a:hover, .manga:hover strong { color: var(--anime-accent); }
+.rank { color: var(--anime-accent); font-size: 18px; font-weight: 750; }
+.topTitle { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.top small, .manga small { display: block; font-size: 12px; color: var(--theme-muted); font-weight: 400; margin-top: 4px; }
+.top strong { text-align: right; }
+.noViews { min-height: 235px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; color: var(--theme-muted); }
+.noViews strong { color: var(--foreground); }
+.filters { display: flex; gap: 12px; margin-bottom: 22px; }
+.search { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 0 13px; }
+.search, .filters select { background: var(--background); border: 1px solid var(--line); border-radius: 8px; }
+.search input { width: 100%; padding: 12px 0; border: 0; background: transparent; }
+.filters select { padding: 11px 12px; }
+.tableWrap { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+.table th { font-weight: 500; color: var(--theme-muted); background: var(--soft); white-space: nowrap; }
+.table th, .table td { padding: 14px 12px; border-bottom: 1px solid var(--line); }
+.table td:not(:first-child) { white-space: nowrap; }
+.manga { display: flex; align-items: center; gap: 12px; min-width: 210px; }
+.manga :global(.cover) { width: 38px; height: 52px; flex-shrink: 0; border-radius: 5px; }
+.manga :global(.cover-fallback span) { display: none; }
+.manga :global(.cover-fallback svg) { width: 20px; }
+.manga strong { font-weight: 650; overflow-wrap: anywhere; }
+.pagination { display: flex; align-items: center; justify-content: space-between; gap: 15px; margin-top: 18px; color: var(--theme-muted); font-size: 12px; }
+.pagination > div { display: flex; gap: 8px; }
+.footnote { font-size: 12px; margin-top: 20px; }
+@media (max-width: 960px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .filters { flex-wrap: wrap; } .search { flex-basis: 100%; } }
+@media (max-width: 760px) {
+  .heading { align-items: flex-start; flex-direction: column; }
+  .overview { grid-template-columns: 1fr; }
+  .panel { padding: 18px; }
+  .table thead { display: none; }
+  .table tbody, .table tr, .table td { display: block; }
+  .table tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .table td { padding: 6px 0; border: 0; }
+  .table td[data-label] { display: flex; justify-content: space-between; gap: 10px; }
+  .table td[data-label]::before { content: attr(data-label); color: var(--theme-muted); }
+  .rowActions { margin-top: 8px; }
+}
+@media (max-width: 520px) { .stats { gap: 10px; } .stat { padding: 15px; } .stat > div { align-items: flex-start; font-size: 12px; } .stat svg { width: 16px; } .filters select { width: 100%; } .panelHeading { align-items: flex-start; } .panelHeading > :last-child { flex-shrink: 0; } .heading h1 { font-size: 30px; } }
+
+@media (min-width: 861px) and (max-width: 1250px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .overview { grid-template-columns: 1fr; } .filters { flex-wrap: wrap; } .search { flex-basis: 100%; } }

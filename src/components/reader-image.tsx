@@ -59,8 +59,8 @@ export function ReaderImage({
             unoptimized
             src={src}
             alt={`${title} — Trang ${page + 1}`}
-            width={764}
-            height={1200}
+            fill
+            sizes="100vw"
             loading={eager ? "eager" : "lazy"}
             decoding="async"
             draggable={false}

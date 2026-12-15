@@ -5,8 +5,10 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:next": "next dev",
+    "dev:docker": "docker compose -f compose.yaml -f compose.host.yaml -f compose.dev.yaml up --build --watch web",
+    "dev:docker:stop": "docker compose -f compose.yaml -f compose.host.yaml -f compose.dev.yaml stop web",
     "build": "next build",
-    "start": "next start",
+    "start": "next start --port 3003",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-isolation=none tests/*.test.mjs"
@@ -14,6 +16,7 @@
   "dependencies": {
     "@openpageflip/core": "0.7.0",
     "lucide-react": "1.77.0",
+    "motion": "15.0.2",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"

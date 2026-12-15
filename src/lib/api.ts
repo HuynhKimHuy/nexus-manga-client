@@ -1,18 +1,24 @@
 "use server";
 
-import type { Chapter, Manga, MangaStatus } from "./types";
+import type { Chapter, ComicTypeOption, Manga, MangaStatus } from "./types";
+import { normalizeComicType } from "./comic-types.mjs";
+import { parseComicTypes } from "./comic-type-groups.mjs";
+import { apiBase } from "./api-base.mjs";
 
 interface ApiManga {
   id: string;
   slug: string;
   title: string;
+  description?: string | null;
   coverImage: string | null;
   author: string | null;
   status: MangaStatus;
+  comicType?: string;
   rating: string;
   views: string;
   releaseYear: number | null;
   updatedAt: string;
+  genres?: { name: string }[];
 }
 interface ApiChapter {
   id: string;
@@ -27,9 +33,8 @@ interface ApiPage<T> {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const base = process.env.NEXUS_API_URL?.trim() || "http://localhost:3000";
   try {
-    const response = await fetch(`${base.replace(/\/$/, "")}${path}`, {
+    const response = await fetch(`${apiBase()}${path}`, {
       cache: "no-store",
       signal: AbortSignal.timeout(10_000),
     });
@@ -55,6 +60,14 @@ async function allPages<T>(path: string): Promise<T[]> {
   return entries;
 }
 
+export async function loadComicTypes(): Promise<{ data: ComicTypeOption[]; error?: string }> {
+  try {
+    return { data: parseComicTypes(await get<unknown>("/mangas/comic-types")) };
+  } catch (error) {
+    return { data: [], error: error instanceof Error ? error.message : "Không thể tải loại truyện." };
+  }
+}
+
 export async function loadCatalog(): Promise<{
   data: Manga[];
   error?: string;
@@ -66,14 +79,16 @@ export async function loadCatalog(): Promise<{
         id: item.id,
         slug: item.slug,
         title: item.title,
+        description: item.description?.trim() || undefined,
         cover: item.coverImage,
         author: item.author,
         status: item.status,
+        comicType: normalizeComicType(item.comicType),
         rating: Number(item.rating),
         views: Number(item.views),
         year: item.releaseYear,
         updatedAt: item.updatedAt,
-        genres: [],
+        genres: item.genres?.map((genre) => genre.name) ?? [],
       })),
     };
   } catch (error) {
@@ -101,9 +116,11 @@ export async function loadChapters(
     // Fetch images only for the requested published chapter, not the entire series.
     let pages: string[] = [];
     if (chapterId && records.some((item) => item.id === chapterId)) {
-      const images = await get<{ pageNumber: number; url: string }[]>(
+      type ApiImage = { pageNumber: number; url: string };
+      const result = await get<{ data: ApiImage[] } | ApiImage[]>(
         `/mangas/${encodeURIComponent(mangaId)}/chapters/${encodeURIComponent(chapterId)}/pages`,
       );
+      const images = Array.isArray(result) ? result : result.data;
       pages = images.sort((a, b) => a.pageNumber - b.pageNumber).map((image) => image.url);
     }
     return {

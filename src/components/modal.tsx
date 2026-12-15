@@ -1,16 +1,21 @@
 "use client";
 
 import { useEffect, useId, useRef } from "react";
+import { motion } from "motion/react";
 import { X } from "lucide-react";
 
 export function Modal({
   title,
   onClose,
   children,
+  className = "",
+  closeDisabled = false,
 }: {
   title: string;
   onClose: () => void;
   children: React.ReactNode;
+  className?: string;
+  closeDisabled?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -19,14 +24,29 @@ export function Modal({
     element?.showModal();
     return () => element?.close();
   }, []);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.setAttribute("closedby", closeDisabled ? "none" : "closerequest");
+    const cancel = (event: Event) => {
+      event.preventDefault();
+      if (!closeDisabled) onClose();
+    };
+    element?.addEventListener("cancel", cancel);
+    return () => element?.removeEventListener("cancel", cancel);
+  }, [closeDisabled, onClose]);
   return (
-    <dialog
-      className="modal"
+    <motion.dialog
+      className={`modal ${className}`}
       ref={dialog}
       aria-labelledby={titleId}
-      onCancel={onClose}
+      initial={{ opacity: 0, scale: 0.97, y: 8 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
+      onKeyDownCapture={(event) => {
+        if (closeDisabled && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); }
+      }}
       onClick={(event) => {
-        if (event.target === dialog.current) onClose();
+        if (event.target === dialog.current && !closeDisabled) onClose();
       }}
     >
       <div className="modal-header">
@@ -34,6 +54,7 @@ export function Modal({
         <button
           className="icon-button"
           onClick={onClose}
+          disabled={closeDisabled}
           title="Đóng"
           aria-label="Đóng"
         >
@@ -41,6 +62,6 @@ export function Modal({
         </button>
       </div>
       {children}
-    </dialog>
+    </motion.dialog>
   );
 }

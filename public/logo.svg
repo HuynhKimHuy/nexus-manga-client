@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 110" width="420" height="110" fill="none">
+  <g transform="translate(12, 12)">
+    <path d="M8 14 C24 14, 38 18, 44 24 C50 18, 64 14, 80 14 L80 74 C64 74, 50 78, 44 84 C38 78, 24 74, 8 74 Z" stroke="#FFFFFF" stroke-width="4" stroke-linejoin="round" fill="#0F172A" />
+    <path d="M15 21 C27 21, 38 24, 44 29 L44 77 C38 72, 27 69, 15 69 Z" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round" />
+    <path d="M73 21 C61 21, 50 24, 44 29 L44 77 C50 72, 61 69, 73 69 Z" stroke="#FFFFFF" stroke-width="2.5" stroke-linejoin="round" />
+
+    <line x1="15" y1="38" x2="32" y2="41" stroke="#FFFFFF" stroke-width="2" />
+    <line x1="15" y1="54" x2="32" y2="57" stroke="#FFFFFF" stroke-width="2" />
+    <line x1="25" y1="39.5" x2="22" y2="55.5" stroke="#FFFFFF" stroke-width="2" />
+
+    <line x1="56" y1="41" x2="73" y2="38" stroke="#FFFFFF" stroke-width="2" />
+    <line x1="56" y1="57" x2="73" y2="54" stroke="#FFFFFF" stroke-width="2" />
+    <line x1="64" y1="22.5" x2="61" y2="39.5" stroke="#FFFFFF" stroke-width="2" />
+
+    <rect x="31" y="31" width="26" height="36" rx="4" fill="#0F172A" />
+    <path d="M35 61 V37 H40.5 L47.5 51.5 V37 H53 V61 H47.5 L40.5 46.5 V61 H35 Z" fill="#FFFFFF" />
+
+    <path d="M84 4 C84 9, 86 11, 91 11 C86 11, 84 13, 84 18 C84 13, 82 11, 77 11 C82 11, 84 9, 84 4 Z" fill="#F43F5E" />
+    <path d="M93 16 C93 19, 94.5 20.5, 97.5 20.5 C94.5 20.5, 93 22, 93 25 C93 22, 91.5 20.5, 88.5 20.5 C91.5 20.5, 93 19, 93 16 Z" fill="#38BDF8" />
+  </g>
+
+  <text x="122" y="61" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" letter-spacing="1.5" fill="#0F172A">
+    NEXUS<tspan fill="#0284C7">MANGA</tspan>
+  </text>
+
+  <text x="124" y="83" font-family="system-ui, -apple-system, &#39;Segoe UI&#39;, Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" letter-spacing="5.5" fill="#64748B">
+    TRUYỆN TRANH
+  </text>
+</svg>

@@ -1,0 +1,46 @@
+# Local Linux development: layer after compose.yaml and compose.host.yaml.
+# npm run dev:docker enables source sync and Next.js Fast Refresh on port 3001.
+services:
+  web:
+    image: nexus-manga-client:development
+    build:
+      target: development
+    environment:
+      NODE_ENV: development
+      NEXUS_SITE_URL: http://localhost:${WEB_PORT:-3001}
+      NEXUS_SEO_INDEXING: "false"
+    command: ["npm", "run", "dev:next", "--", "--hostname", "${BIND_ADDRESS:-127.0.0.1}", "--port", "${WEB_PORT:-3001}"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/favicon.ico', { signal: AbortSignal.timeout(4000) }).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    develop:
+      watch:
+        - action: sync
+          path: .
+          target: /app
+          initial_sync: true
+          ignore:
+            - package.json
+            - package-lock.json
+            - next.config.ts
+            - tsconfig.json
+            - scripts/
+        - action: sync+restart
+          path: next.config.ts
+          target: /app/next.config.ts
+          initial_sync: true
+        - action: sync+restart
+          path: tsconfig.json
+          target: /app/tsconfig.json
+          initial_sync: true
+        - action: sync+restart
+          path: scripts
+          target: /app/scripts
+          initial_sync: true
+        - action: rebuild
+          path: package.json
+        - action: rebuild
+          path: package-lock.json

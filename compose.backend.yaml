@@ -4,6 +4,7 @@ services:
   web:
     environment:
       NEXUS_API_URL: ${BACKEND_API_URL:-http://api:3000}
+      NEXUS_API_PREFIX: /api/v1
     networks:
       - default
       - backend

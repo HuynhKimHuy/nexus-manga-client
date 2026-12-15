@@ -31,7 +31,7 @@ nếu cần các tùy chọn CLI khác của Next.js.
 
 Script chỉ chạy frontend, giữ nguyên các file môi trường. Để kết nối API,
 đặt `NEXUS_API_URL=http://127.0.0.1:3000` trong `.env.local` hoặc shell
-(xem `.env.example`), rồi khởi động backend riêng. Mặc định ứng dụng gọi `http://localhost:3000`.
+(xem `.env.example`), rồi khởi động backend riêng. Mặc định ứng dụng gọi `http://localhost:3000/api/v1`.
 
 ```bash
 npm run lint
@@ -43,6 +43,58 @@ npm run start -- --port 3001
 
 Các bài kiểm tra dùng Node test runner, không cần cài thêm thư viện test.
 Chạy với Node 22.18+ để hỗ trợ đọc TypeScript trực tiếp và `--test-isolation=none`.
+
+## Local Docker: đồng bộ code và tự cập nhật giao diện
+
+Trên Linux, dùng lệnh này nếu local đang chạy FE bằng Docker ở cổng 3001:
+
+```bash
+npm run dev:docker
+```
+
+Lệnh chuyển service `web` của project hiện tại sang image development, bật
+Compose Watch và chạy `next dev` tại <http://localhost:3001>. Giữ terminal này
+mở khi code. Sửa và lưu component, CSS hoặc ảnh trong `public` sẽ được sync
+vào container; Next.js Fast Refresh cập nhật giao diện đang mở. Không cần
+build production lại sau mỗi lần sửa. Compose Watch cần Docker Compose 2.32+
+và tự nhận quy tắc bỏ qua từ `.dockerignore`, nên không chép `node_modules`,
+`.next`, `.git` hay file `.env` từ host vào container.
+
+Thay `next.config.ts`, `tsconfig.json` hoặc script sẽ sync và khởi động lại
+service. Thay `package.json` hoặc `package-lock.json` sẽ tự build lại image
+để cài đúng dependency. Cache Next.js và dependency nằm trong container,
+không ghi đè lên bản local của host.
+
+Backend vẫn chạy riêng ở `http://127.0.0.1:3000/api/v1`. Muốn đổi API, truyền
+biến môi trường vào lệnh, ví dụ:
+
+```bash
+NEXUS_API_URL=http://127.0.0.1:4000/api/v1 npm run dev:docker
+```
+
+File `.env.local` trên host chỉ dành cho `npm run dev` trực tiếp. Với Docker,
+đổi biến môi trường rồi chạy lại lệnh dev để tạo lại container. Không chạy
+`npm run dev` và `npm run dev:docker` cùng lúc trên cổng 3001. Khi dùng Compose
+Watch, luôn mở cổng 3001; dev server sẽ báo lỗi nếu cổng đang bị chiếm.
+
+Nếu backend hiện có dùng `/mangas` thay vì `/api/v1/mangas`, đặt
+`NEXUS_API_PREFIX=/` và `NEXUS_API_URL=http://127.0.0.1:3000` trong file
+`.env` của Compose rồi chạy lại `npm run dev:docker`. Mặc định prefix vẫn là
+`/api/v1`; có thể truyền biến này qua shell tương tự `NEXUS_API_URL`.
+FE kết nối DB thông qua backend. DB dev (`nexus-manga-postgres-1`, cổng 5544)
+và DB của stack production local (`nexus-manga-production-postgres-1`)
+là hai bộ dữ liệu riêng; đổi chế độ FE không tự sao chép hay migrate dữ liệu.
+Danh sách đọc chỉ hiển thị chương có trạng thái `published`.
+
+Nhấn `Ctrl+C` để dừng chế độ dev; có thể dừng từ terminal khác bằng
+`npm run dev:docker:stop`. Để quay về bản production local:
+
+```bash
+docker compose -f compose.yaml -f compose.host.yaml up -d --build --wait web
+```
+
+Chế độ dev chỉ phục vụ phát triển local, tắt SEO indexing. Bản trên domain
+public cần quy trình triển khai production riêng.
 
 ## Container production
 
@@ -112,6 +164,17 @@ browser không hiển thị request trực tiếp tới backend.
 
 ### Backend trên host hoặc máy khác
 
+Trên Linux, nếu backend đang chạy trực tiếp trên máy host ở cổng 3000,
+có thể dùng mạng host để frontend truy cập cả API chỉ bind loopback:
+
+```bash
+docker compose -f compose.yaml -f compose.host.yaml up -d --build --wait web
+```
+
+Frontend mặc định bind `127.0.0.1:3001`, gọi `http://127.0.0.1:3000/api/v1`.
+Chế độ này không dùng `compose.backend.yaml`; override đó dành cho backend
+có service `api` đang chạy trên Docker network production.
+
 Build image:
 
 ```bash
@@ -132,6 +195,38 @@ Mặc định frontend ở `http://127.0.0.1:3001`; đặt reverse proxy có HTT
 trước cổng này khi đưa lên production. Có thể đổi `WEB_PORT`, `BIND_ADDRESS`
 và `NEXUS_IMAGE` trong file môi trường. Proxy cần hỗ trợ streaming và tắt
 response buffering cho các trang Next.js.
+
+Trước khi mở cho người dùng:
+
+- Chạy bản production và HTTPS; không đưa `next dev` ra Internet. Cookie phiên
+  production có `HttpOnly`, `Secure`, `SameSite=Lax`, không khai báo `Domain`.
+  Access/refresh token không được trả về trong kết quả Server Action hay lưu
+  trong `localStorage`. Local storage chỉ giữ thư viện, lịch sử, hồ sơ cục bộ
+  và tùy chọn giao diện; các dữ liệu này vẫn có thể được đọc trên máy dùng chung.
+- Đã tắt log tham số Server Function vì chế độ dev của Next có thể ghi mật khẩu.
+  Thiết lập này không xóa log cũ. Hạn chế quyền đọc log, xử lý bản log cũ theo
+  quy trình lưu trữ và đổi mật khẩu thật từng dùng khi test trước khi triển khai.
+- Triển khai cả bản vá API `GET /users/:id`: chỉ tài khoản đang hoạt động là
+  chính chủ hoặc admin được đọc email/thông tin tài khoản. Ẩn trang dashboard
+  ở frontend không thay thế kiểm tra quyền tại API.
+- API đã có giới hạn theo email chuẩn hóa: đăng nhập 20 lần/15 phút,
+  đăng ký 5 lần/giờ. Có thêm tổng hạn mức mỗi process: 200 yêu cầu đăng nhập
+  và 60 yêu cầu đăng ký/phút để hạn chế việc đổi email liên tục. Vượt hạn mức
+  trả 429 kèm `Retry-After`; FE hiển thị thông báo thử lại sau. Bộ đếm có giới
+  hạn bộ nhớ và hiện lưu trong một process API, khởi động lại sẽ đặt lại bộ
+  đếm. Nếu chạy nhiều replica, phải chuyển sang bộ đếm atomic dùng chung
+  hoặc thiết lập giới hạn tương đương tại gateway. Không chỉ giới hạn ở FE.
+- Giữ API/database ở mạng nội bộ khi có thể; không commit `.env` và không
+  đặt secret trong biến `NEXT_PUBLIC_*`. Dùng secret production riêng.
+
+Kiểm tra bảo mật ngày 2026-12-13: `npm audit --omit=dev` ở FE và API báo
+0 lỗ hổng sau khi cập nhật dependency API xử lý request/upload;
+build/lint và test FE đạt. Trình duyệt kiểm thử production xác nhận cờ cookie,
+token không đọc được qua JavaScript, header chống iframe/MIME sniffing và
+`/.env`, `/.env.local`, `/package.json` trả 404. Đây là kiểm tra trên môi trường
+cục bộ với API giả lập; cần xác nhận HTTPS/proxy và bản API đã cập nhật trên
+host triển khai. CSP hiện bảo vệ iframe/object/base/form, chưa áp dụng
+chính sách chặn toàn bộ script bằng nonce.
 
 `NEXUS_API_URL` được truyền lúc chạy, không cần build lại khi đổi backend.
 Địa chỉ phải truy cập được **từ container**; `localhost` là chính container
@@ -165,12 +260,14 @@ dùng cùng một image đã build để giữ thống nhất build ID và Serve
 | `/`                           | Nổi bật, đề xuất, mới cập nhật, xếp hạng, thể loại              |
 | `/browse`                     | Tìm kiếm, lọc, sắp xếp, lưới hoặc danh sách, phân trang         |
 | `/rankings`                   | Xếp hạng theo lượt đọc hoặc điểm đánh giá                       |
+| `/dashboard`                  | Tổng quan danh mục dành cho admin |
+| `/dashboard/manage`           | Admin quản lý truyện, thể loại, chương, ảnh bìa và trang truyện |
 | `/manga/[id]`                 | Bìa, metadata, giới thiệu, theo dõi, tìm và chọn chương         |
 | `/read/[mangaId]/[chapterId]` | Sách lật trang/cuộn dọc, RTL/LTR, toàn màn hình, tiến độ |
 | `/library`                    | Đang theo dõi, đã đọc xong, tiếp tục đọc                        |
 | `/library?tab=history`        | Lịch sử và tiến độ đọc                                          |
 | `/library?tab=completed`      | Truyện đã đánh dấu đọc xong                                     |
-| `/profile`                    | Hồ sơ trên thiết bị, chỉnh tên và giới thiệu, thống kê          |
+| `/profile`                    | Đăng nhập, đăng xuất, thông tin tài khoản và hồ sơ trên thiết bị |
 | `/profile?tab=settings`       | Tùy chọn trình đọc                                              |
 
 Từ khóa và bộ lọc được giữ trong URL: `q`, `genre`, `status`, `sort`, `page`.
@@ -178,19 +275,23 @@ Ví dụ: `/browse?q=jujutsu`, `/browse?genre=Hành%20động&sort=rating`.
 
 ## Dữ liệu Và API
 
-Ứng dụng luôn lấy truyện từ backend, mặc định `http://localhost:3000`.
+Ứng dụng luôn lấy truyện từ backend, mặc định `http://localhost:3000/api/v1`.
 Swagger của backend hiện tại ở `http://localhost:3000/docs` (JSON: `/docs-json`).
 Có thể đổi địa chỉ bằng biến phía server trong `.env.local` rồi khởi động lại:
 
 ```dotenv
-NEXUS_API_URL=http://localhost:3000
+NEXUS_API_URL=http://localhost:3000/api/v1
 ```
 
 Adapter `src/lib/api.ts` gọi API qua Server Functions của Next.js:
 
-- `GET /mangas?limit=50&page=...`
-- `GET /mangas/:mangaId/chapters?status=published&limit=50&page=...`
-- `GET /mangas/:mangaId/chapters/:chapterId/pages`
+- `GET /api/v1/mangas?limit=50&page=...`
+- `GET /api/v1/mangas/:mangaId/chapters?status=published&limit=50&page=...`
+- `GET /api/v1/mangas/:mangaId/chapters/:chapterId/pages`
+
+Catalog và auth dùng chung bộ chuẩn hóa URL: tự thêm `/api/v1` nếu thiếu,
+giữ nguyên nếu đã có. API danh sách giữ `data` và `meta` để phân trang;
+API ảnh chương đọc mảng ảnh từ trường `data` của response.
 
 Ảnh chỉ tải cho chương đang đọc, sắp theo `pageNumber` và giữ nguyên URL từ backend.
 
@@ -200,7 +301,36 @@ Tìm kiếm, sắp xếp và phân trang giao diện chạy trên danh sách đ�
 Không gửi tham số thể loại hoặc sắp xếp không được backend hỗ trợ.
 Lỗi API hiển thị thông báo và nút thử lại; không âm thầm thay bằng dữ liệu mẫu.
 
-Backend hiện chưa cung cấp thể loại, mô tả, đăng nhập,
+Adapter lấy tên thể loại từ trường `genres` của backend. Dashboard `/dashboard`
+tổng hợp toàn bộ danh mục: số truyện, lượt xem tích lũy, điểm trung bình của
+truyện có điểm lớn hơn 0, số thể loại và phân bố trạng thái. Bảng truyện hỗ trợ
+tìm kiếm, lọc trạng thái, sắp xếp và phân trang; nút làm mới tải lại API.
+Dashboard chỉ hiển thị cho tài khoản có role `ADMIN`. Khách được yêu cầu đăng
+nhập; tài khoản thường nhận thông báo không có quyền. Liên kết Dashboard trên
+menu cũng chỉ xuất hiện với admin. Mọi Server Function quản trị đều xác minh
+refresh token với backend, tải quyền hiện tại rồi mới đọc hoặc ghi dữ liệu;
+thao tác ghi tiếp tục chịu kiểm tra quyền của backend. Không tin role hoặc
+access token do trình duyệt tự gửi.
+
+`/dashboard/manage` hỗ trợ tạo, xem, sửa, xóa truyện và thể loại; chọn thể loại,
+đánh dấu truyện nổi bật; tải ảnh bìa; quản lý cả chương nháp và đã xuất bản;
+tạo chương kèm nhiều ảnh, sửa/xóa chương, xem và bổ sung/thay ảnh trang.
+Xóa dữ liệu có bước xác nhận. Nút Đọc mở chương đã xuất bản trên website.
+Tại bảng truyện của cả `/dashboard` và `/dashboard/manage`, nút **Sửa truyện**
+mở thông tin truyện, nút **Đổi ảnh bìa** mở thẳng form cập nhật bìa có xem trước.
+Có thể chọn ảnh từ thiết bị hoặc dùng URL; nút **Cập nhật ảnh bìa** lưu qua API.
+Trên điện thoại, mỗi dòng truyện chuyển thành thẻ để các nút luôn hiển thị.
+Mô tả truyện và quản lý người dùng chưa có trong API CRUD hiện tại.
+
+API tạo chương yêu cầu 1–100 ảnh và xuất bản ngay. Ảnh chương tối đa 10 MiB/ảnh,
+bìa tối đa 5 MiB, định dạng JPEG/PNG/WebP. Frontend giới hạn tổng ảnh mỗi lần
+tải 80 MiB, Server Actions nhận tối đa 100 MiB gồm multipart overhead.
+Trang ảnh sắp theo tên tệp với thứ tự số tự nhiên. Khi bổ sung ảnh, số trang
+trùng sẽ bị thay thế; API chưa có thao tác xóa riêng từng trang.
+API sửa truyện không chấp nhận `null` cho URL bìa/năm phát hành: để trống trên
+form sẽ giữ giá trị cũ. Tải bìa từ thiết bị thực hiện sau khi tạo truyện.
+
+Frontend hiện chưa đồng bộ mô tả,
 thư viện hoặc cập nhật tài khoản. Ở chế độ API, trường chưa có sẽ hiển thị
 trạng thái phù hợp; trình đọc không tự tạo URL ảnh hoặc gọi endpoint giả.
 Không có thay đổi nào ở backend.
@@ -209,6 +339,23 @@ Thư viện, trạng thái đọc xong, lịch sử, hồ sơ và tùy chọn đ
 `localStorage`, khóa `nexus-manga:personal:v1`, đồng bộ giữa các trang và tab
 trên cùng trình duyệt. Hồ sơ này không phải tài khoản đã xác thực và chưa
 đồng bộ qua thiết bị khác. Tiến độ đọc được khôi phục khi mở lại chương.
+
+### Giao diện tài khoản
+
+Nút **Đăng nhập** trên header mở `/profile`. Form hỗ trợ ẩn/hiện mật khẩu,
+trạng thái đang gửi và thông báo lỗi. Sau khi đăng nhập, header hiển thị menu
+tài khoản; trang tài khoản hiển thị email và nút đăng xuất.
+
+Adapter `src/lib/auth.ts` gọi backend qua Server Functions, tự thêm `/api/v1`
+vào `NEXUS_API_URL` nếu URL chưa có hậu tố này:
+
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh` và `GET /api/v1/users/:id` để khôi phục phiên.
+- `POST /api/v1/auth/revoke-refresh-token` để đăng xuất phiên hiện tại.
+
+Refresh token và access token lưu trong cookie HttpOnly, SameSite=Lax và Secure trên production;
+token không được trả về component hoặc lưu vào localStorage. Hồ sơ trên thiết bị,
+thư viện và lịch sử vẫn là dữ liệu cục bộ, chưa đồng bộ với tài khoản backend.
 
 ## Cấu trúc
 
@@ -224,7 +371,10 @@ trên cùng trình duyệt. Hồ sơ này không phải tài khoản đã xác t
 - `tests/reading-progress.test.mjs`: khôi phục trang, tương thích lịch sử cũ,
   giới hạn trang và tiến độ khi số trang lẻ.
 
-Root layout giữ provider giữa các lần điều hướng. Route đọc bỏ layout website;
+Root layout tải catalog từ backend và truyền vào provider để tên truyện, thông tin
+và liên kết xuất hiện trong HTML server. Metadata, layout và trang dùng chung
+kết quả tải trong từng request; không lưu catalog vào Docker image khi build.
+Provider giữ dữ liệu cá nhân giữa các lần điều hướng. Route đọc bỏ layout website;
 reader là vùng cố định `100dvh`, không chịu `max-width` của catalog. Hai dải
 điều khiển mỏng nằm ngoài ảnh để việc ẩn/hiện toolbar không che tranh hoặc
 làm đổi kích thước trang giữa thao tác kéo. Toolbar tự ẩn sau 2,6 giây,
@@ -278,7 +428,52 @@ Chín ảnh trình đọc lấy từ [bản xem thử chính thức của Shonen
 trang 29–37, để minh họa giao diện. Không phải dữ liệu chương đầy đủ.
 Các hình vẫn thuộc tác giả và nhà xuất bản tương ứng.
 
-## Kiểm Tra Giao Diện
+## SEO và chia sẻ liên kết
+
+Các trang công khai có title, description, canonical, Open Graph và Twitter Card.
+Trang truyện dùng tên, tác giả và ảnh bìa thực tế; HTML chứa sẵn các liên kết
+chương và JSON-LD `ComicSeries`, `BreadcrumbList`. Toàn site có JSON-LD `WebSite`.
+`/og` tạo ảnh chia sẻ PNG 1200×630 cho trang không có ảnh riêng.
+
+Domain chính thức là `https://nexusmanga.loan`. Docker Compose mặc định dùng domain
+này và bật indexing. Image production cũng đặt sẵn domain này, nên máy chủ
+pull image vẫn dùng đúng domain khi chưa truyền biến môi trường. Có thể cấu
+hình lại bằng biến môi trường **lúc chạy**:
+
+```dotenv
+NEXUS_SITE_URL=https://nexusmanga.loan
+NEXUS_SEO_INDEXING=true
+```
+
+Docker Compose truyền cả hai biến này vào frontend. Với cấu hình backend trên host
+Linux hiện tại, thêm vào `.env.production` rồi cập nhật container:
+
+```bash
+docker compose --env-file .env.production -f compose.yaml -f compose.host.yaml up -d --build --wait web
+```
+
+`NEXUS_SITE_URL` là domain frontend, khác `NEXUS_API_URL` của backend. URL canonical,
+Open Graph, JSON-LD và sitemap cùng dùng origin này. Khi chạy trực tiếp bằng Node
+và chưa cấu hình domain, hoặc đặt URL localhost, site tự đặt `noindex`,
+`robots.txt` chặn crawl và sitemap trống.
+Đặt `NEXUS_SEO_INDEXING=false` cho staging công khai.
+
+`/sitemap.xml` lấy danh sách truyện từ API, dùng `updatedAt` cho `lastmod` và không
+đưa URL có bộ lọc, tài khoản hoặc thư viện vào sitemap. Khi API lỗi, sitemap trả lỗi
+để crawler thử lại, thay vì trả danh sách truyện thiếu. `/robots.txt` công khai vị trí
+sitemap khi domain đã cấu hình. Trang tài khoản, thư viện, kết quả tìm kiếm/bộ lọc
+và trình đọc ảnh đặt `noindex`; SEO tập trung vào trang chi tiết truyện.
+Robots không chặn crawl các trang này để crawler vẫn đọc được thẻ `noindex`.
+
+Truyện không tồn tại dùng `notFound()` và `noindex` của Next.js; với HTML streaming,
+Next có thể trả HTTP 200 cùng nội dung not-found. SEO không yêu cầu bật backend
+hay kết nối DB trong bước build image, nhưng cần API hoạt động lúc phục vụ trang.
+
+Kiểm tra domain thực tế tại `/robots.txt`, `/sitemap.xml`, thẻ canonical và dùng
+URL Inspection / Rich Results Test sau khi deploy. Chưa đăng ký hay gửi sitemap
+vào Google Search Console từ repository.
+
+## Kiểm tra giao diện thủ công
 
 Sau khi chạy server, kiểm tra ở 1440, 1024, 768, 390 và 320 px:
 

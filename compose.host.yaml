@@ -1,0 +1,10 @@
+# Linux: reach a backend running directly on the host, including loopback-only APIs.
+# docker compose -f compose.yaml -f compose.host.yaml up -d --build --wait web
+services:
+  web:
+    network_mode: host
+    ports: !reset []
+    environment:
+      NEXUS_API_URL: ${NEXUS_API_URL:-http://127.0.0.1:3000/api/v1}
+      HOSTNAME: ${BIND_ADDRESS:-127.0.0.1}
+      PORT: ${WEB_PORT:-3001}

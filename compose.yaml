@@ -10,6 +10,9 @@ services:
       - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3001}:3000"
     environment:
       NEXUS_API_URL: ${NEXUS_API_URL:-http://host.docker.internal:3000}
+      NEXUS_API_PREFIX: ${NEXUS_API_PREFIX-/api/v1}
+      NEXUS_SITE_URL: ${NEXUS_SITE_URL:-https://nexusmanga.loan}
+      NEXUS_SEO_INDEXING: ${NEXUS_SEO_INDEXING:-true}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     stop_grace_period: 30s

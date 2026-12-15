@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useState, useSyncExternalStore } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowRight,
   BookOpen,
@@ -14,7 +15,7 @@ import {
   Star,
 } from "lucide-react";
 import type { Manga } from "@/lib/types";
-import { mangaHref, relativeTime } from "@/lib/types";
+import { mangaHref, relativeTime, statusLabels } from "@/lib/types";
 import { useApp } from "./providers";
 
 export function Cover({
@@ -58,10 +59,10 @@ export function Rating({ value }: { value: number }) {
   );
 }
 
-const subscribeTime = () => () => {};
+const subscribeHydration = () => () => {};
 export function RelativeTime({ date }: { date: string }) {
   const hydrated = useSyncExternalStore(
-    subscribeTime,
+    subscribeHydration,
     () => true,
     () => false,
   );
@@ -75,10 +76,18 @@ export function RelativeTime({ date }: { date: string }) {
 }
 
 export function MangaCard({ manga, index }: { manga: Manga; index?: number }) {
+  const reduceMotion = useReducedMotion();
   const { personal, toggleFollow } = useApp();
   const following = personal.following.includes(manga.id);
   return (
-    <article className="manga-card">
+    <motion.article
+      className="manga-card"
+      initial={{ opacity: 0, y: 16 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.15 }}
+      whileHover={reduceMotion ? undefined : { y: -5, transition: { type: "spring", stiffness: 350, damping: 24, delay: 0 } }}
+      transition={{ duration: reduceMotion ? 0 : 0.3, delay: reduceMotion ? 0 : Math.min(index ?? 0, 5) * 0.045 }}
+    >
       <div className="card-art">
         <Link href={mangaHref(manga)} tabIndex={-1} aria-hidden="true">
           <Cover manga={manga} />
@@ -92,27 +101,31 @@ export function MangaCard({ manga, index }: { manga: Manga; index?: number }) {
             {index === 0 ? "NỔI BẬT" : "ĐƯỢC YÊU THÍCH"}
           </span>
         )}
-        <button
+        <motion.button
           className={`card-bookmark ${following ? "is-following" : ""}`}
+          whileTap={reduceMotion ? undefined : { scale: 0.85 }}
           onClick={() => toggleFollow(manga.id)}
           title={following ? "Bỏ theo dõi" : "Theo dõi truyện"}
           aria-label={`${following ? "Bỏ theo dõi" : "Theo dõi"} ${manga.title}`}
           aria-pressed={following}
         >
           {following ? <Check size={17} /> : <Bookmark size={17} />}
-        </button>
+        </motion.button>
       </div>
       <h3>
         <Link href={mangaHref(manga)}>{manga.title}</Link>
       </h3>
       <p>{manga.genres.slice(0, 2).join(" · ") || manga.author || "Manga"}</p>
-      {manga.latestChapter && (
+      <div className="card-footer">
+        <span className={`card-status ${manga.status}`}>
+          <i aria-hidden="true" />{statusLabels[manga.status]}
+        </span>
         <Link className="card-chapter" href={mangaHref(manga)}>
-          Chương {manga.latestChapter}
+          {manga.latestChapter ? `Ch. ${manga.latestChapter}` : "Chi tiết"}
           <ArrowRight size={12} />
         </Link>
-      )}
-    </article>
+      </div>
+    </motion.article>
   );
 }
 

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { computeFold, computeLayout } from "@openpageflip/core";
 import {
   bookImageWindow,
+  bookPageRatio,
   normalizeReaderSettings,
   pageArrow,
   visibleBookPages,
@@ -112,6 +113,24 @@ test("engine fits pages inside phone, tablet, short landscape and desktop viewpo
       );
     }
   }
+});
+
+test("book paper follows the visible pages rather than the chapter's landscape intro banner", () => {
+  const dimensions = [1000 / 500, 1000 / 500, ...Array(12).fill(764 / 1200)];
+  assert.equal(bookPageRatio(dimensions.slice(0, 2)), 2);
+  assert.equal(bookPageRatio(dimensions.slice(10, 12)), 764 / 1200);
+  assert.equal(bookPageRatio([2, 764 / 1200]), 764 / 1200);
+  assert.equal(bookPageRatio([undefined, undefined]), 764 / 1200);
+  assert.equal(bookPageRatio([NaN, Infinity, 0, -1]), 764 / 1200);
+
+  const layout = computeLayout(1880, 838, {
+    width: 1200 * bookPageRatio(dimensions.slice(10, 12)),
+    height: 1200,
+    size: "stretch", minWidth: 1, maxWidth: 8192,
+    layout: "spread", binding: "right",
+  });
+  assert.equal(layout.rect.height, 838);
+  assert.ok(Math.abs(layout.rect.pageWidth - 838 * 764 / 1200) < 0.01);
 });
 
 test("page curl deforms clip geometry as the drag moves, exposing the next page", () => {

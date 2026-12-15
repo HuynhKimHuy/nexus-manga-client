@@ -1,0 +1,20 @@
+.notice { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--theme-muted); font-size: 12px; line-height: 1.8; margin: 12px 0; }
+.notice > svg { flex-shrink: 0; }
+.notice button { display: inline-flex; align-items: center; gap: 6px; color: var(--anime-accent); font-size: 12px; font-weight: 600; padding: 6px 9px; border: 1px solid var(--line); border-radius: 6px; }
+.filters { margin-bottom: 22px; }
+.filterLabel { display: flex; align-items: center; gap: 7px; margin-bottom: 12px; color: var(--theme-muted); font-size: 12px; }
+.filterLabel strong { font-weight: 500; }
+.filterChoices { display: flex; flex-wrap: wrap; gap: 8px; }
+.filterChoices button { display: inline-flex; align-items: center; gap: 10px; min-height: 40px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--theme-surface); color: var(--theme-muted); font-size: 12px; transition: border-color .15s, background .15s; }
+.filterChoices button > span { min-width: 21px; text-align: center; border-radius: 5px; padding: 2px 5px; background: var(--soft); font-size: 10px; }
+.filterChoices button:hover, .filterChoices button[aria-pressed="true"] { color: var(--anime-accent); border-color: var(--anime-accent); background: var(--anime-tint); }
+.filterChoices button[aria-pressed="true"] > span { background: var(--theme-surface); }
+.shelves { margin-top: 34px; }
+.shelf { margin-bottom: 36px; }
+.filterChoices button:focus-visible, .notice button:focus-visible { outline: 2px solid var(--anime-accent); outline-offset: 3px; }
+.typeField { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); }
+.typeField > label { display: grid; gap: 9px; font-size: 13px; font-weight: 650; }
+.typeField select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--theme-surface); color: var(--foreground); font-size: 13px; font-weight: 400; }
+.typeField > p { margin-top: 9px; color: var(--theme-muted); font-size: 11px; line-height: 1.8; }
+.typeField .notice { margin-bottom: 0; font-size: 11px; }
+@media (max-width: 480px) { .filterChoices { gap: 7px; } .filterChoices button { font-size: 11px; padding: 8px 10px; } }

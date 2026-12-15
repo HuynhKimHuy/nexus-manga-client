@@ -12,7 +12,7 @@ import {
 import type { Book } from "@openpageflip/core";
 import "@openpageflip/core/styles.css";
 import type { ReaderSettings } from "@/lib/types";
-import { bookImageWindow, visibleBookPages } from "@/lib/reader-settings";
+import { bookImageWindow, bookPageRatio, visibleBookPages } from "@/lib/reader-settings";
 import { ReaderImage } from "./reader-image";
 import { useReducedMotion, type ReaderHandle } from "./reader-hooks";
 
@@ -40,7 +40,7 @@ export function BookReader({
   const engine = useRef<Book | null>(null);
   const pageRef = useRef(initialPage);
   const [double, setDouble] = useState(false);
-  const [ratio, setRatio] = useState(764 / 1200);
+  const [pageRatios, setPageRatios] = useState<Record<string, number>>({});
   const reduced = useReducedMotion();
   const animate = settings.animation && !reduced;
   const [view, setView] = useState({
@@ -58,6 +58,9 @@ export function BookReader({
     bounds?: DOMRect;
   } | null>(null);
   const window = bookImageWindow(view.first, view.last, pages.length);
+  const ratio = bookPageRatio(
+    pages.slice(view.first - 1, view.last).map((src) => pageRatios[src]),
+  );
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -250,11 +253,12 @@ export function BookReader({
                     page={index}
                     title={title}
                     eager
-                    onDimensions={
-                      index === 0
-                        ? (width, height) => setRatio(width / height)
-                        : undefined
-                    }
+                    onDimensions={(width, height) => {
+                      const next = width / height;
+                      setPageRatios((current) => current[src] === next
+                        ? current
+                        : { ...current, [src]: next });
+                    }}
                   />
                 ) : (
                   <div className="mr-unloaded-page" aria-hidden="true" />

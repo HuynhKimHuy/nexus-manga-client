@@ -18,8 +18,8 @@ Usage: npm run dev -- [options]
 
 If a port is occupied, try the next port (up to 20 ports).
 To connect the existing API, set NEXUS_API_URL in .env.local or your shell.
-Example: NEXUS_API_URL=http://127.0.0.1:3000
-The default API is http://localhost:3000. This script only starts the frontend.
+Example: NEXUS_API_URL=http://127.0.0.1:3000/api/v1
+The default API is http://localhost:3000/api/v1. This script only starts the frontend.
 Use npm run dev:next -- <options> for other Next.js CLI options.
 `;
 
@@ -74,7 +74,7 @@ async function main() {
     console.log(`Port ${startingPort} is occupied; using ${port}.`);
   }
   console.log(`Project: ${projectDir}`);
-  console.log("API: http://localhost:3000 (override with NEXUS_API_URL).");
+  console.log("API: http://localhost:3000/api/v1 (override with NEXUS_API_URL).");
   console.log(`App: http://${hostname}:${port}`);
 
   const args = [nextBin, "dev", "--port", String(port), "--hostname", hostname];

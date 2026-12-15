@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowDown,
   ArrowRight,
@@ -11,16 +12,19 @@ import {
   ChevronRight,
   Clock3,
   Flame,
+  Pause,
+  Play,
   Sparkles,
   TrendingUp,
 } from "lucide-react";
 import { compactNumber, mangaHref } from "@/lib/types";
 import { useApp } from "./providers";
+import { ComicTypeShelves } from "./comic-types";
+import holiday from "./christmas.module.css";
 import {
   CatalogBoundary,
   Cover,
   EmptyState,
-  MangaCard,
   Rating,
   RelativeTime,
   SectionHeading,
@@ -29,9 +33,34 @@ import {
 export function HomePage() {
   const { mangas, personal } = useApp();
   const [slide, setSlide] = useState(0);
+  const [direction, setDirection] = useState(1);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const reducedMotion = useReducedMotion();
   const [rankBy, setRankBy] = useState<"views" | "rating">("views");
   const featured = mangas.slice(0, 3);
-  const manga = featured[slide % (featured.length || 1)];
+  const activeSlide = slide % (featured.length || 1);
+  const manga = featured[activeSlide];
+  const canRotate = featured.length > 1;
+  const autoplay = canRotate && !paused && !reducedMotion;
+
+  function goToSlide(index: number, nextDirection: number) {
+    if (!canRotate) return;
+    setDirection(nextDirection);
+    setSlide((index + featured.length) % featured.length);
+  }
+
+  useEffect(() => {
+    if (!autoplay || hovered || focused) return;
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      setDirection(1);
+      setSlide((current) => (current + 1) % featured.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [autoplay, hovered, focused, featured.length, slide]);
   const recent = [...mangas]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 6);
@@ -40,16 +69,19 @@ export function HomePage() {
     mangas.some((item) => item.id === entry.mangaId),
   );
   const continuedManga = mangas.find((item) => item.id === continued?.mangaId);
-  const genres = [...new Set(mangas.flatMap((item) => item.genres))];
 
   return (
     <CatalogBoundary>
       <div className="container home-page">
-        <div className="home-eyebrow">
-          <span>
-            <span className="small-square" /> KHÔNG NGỪNG KHÁM PHÁ
-          </span>
-          <span>Mỗi trang truyện, một thế giới mới.</span>
+        <div className={holiday.welcome}>
+          <p>
+            {personal.profile.name !== "manga_reader"
+              ? `Chào ${personal.profile.name}, mừng bạn đến với Nexus Manga!`
+              : personal.history.length > 0
+                ? "Mừng bạn trở lại với Nexus Manga!"
+                : "Chào mừng bạn đến với Nexus Manga!"}
+          </p>
+          <span>Hôm nay bạn muốn khám phá câu chuyện nào?</span>
         </div>
         {!manga ? (
           <EmptyState
@@ -57,55 +89,107 @@ export function HomePage() {
             description="Chưa có truyện trong danh sách. Hãy quay lại sau nhé."
           />
         ) : (
-          <section className="feature-hero" aria-label="Truyện nổi bật">
-            <Image
-              className="hero-image"
-              key={`${manga.id}-image`}
-              src={manga.cover || "/images/cover-placeholder.svg"}
-              alt={`Hình minh họa ${manga.title}`}
-              width={900}
-              height={600}
-              unoptimized
-              preload
-            />
-            <div className="hero-shade" />
-            <div className="hero-content" key={manga.id}>
-              <span className="hero-eyebrow">
-                <Flame size={14} /> TIÊU ĐIỂM TUẦN NÀY
-              </span>
-              <h1
-                className={manga.title.length > 25 ? "long-title" : undefined}
-              >
-                {manga.title}
-              </h1>
-              <div className="hero-meta">
-                <Rating value={manga.rating} />
-                <span className="meta-dot" />
-                <span>
-                  {manga.genres.slice(0, 3).join(" · ") ||
-                    manga.author ||
-                    "Manga"}
-                </span>
-              </div>
-              <p>
-                {manga.description?.split(". ").slice(0, 2).join(". ") ||
-                  `Khám phá ${manga.title}${manga.author ? ` của ${manga.author}` : ""}.`}
-              </p>
-              <div className="hero-buttons">
-                <Link href={mangaHref(manga)} className="button white">
-                  <BookOpen size={17} />
-                  Đọc ngay
-                  <ArrowRight size={16} />
-                </Link>
-                <Link href={mangaHref(manga)} className="hero-detail-link">
-                  Chi tiết truyện
-                  <ArrowRight size={15} />
-                </Link>
-              </div>
+          <section
+            className="feature-hero"
+            aria-label="Truyện nổi bật"
+            aria-roledescription="trình chiếu"
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") setHovered(true);
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === "mouse") setHovered(false);
+            }}
+            onFocusCapture={() => setFocused(true)}
+            onBlurCapture={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+              event.preventDefault();
+              const delta = event.key === "ArrowRight" ? 1 : -1;
+              goToSlide(activeSlide + delta, delta);
+            }}
+            onTouchStart={(event) => {
+              const touch = event.touches[0];
+              touchStart.current = { x: touch.clientX, y: touch.clientY };
+            }}
+            onTouchCancel={() => { touchStart.current = null; }}
+            onTouchEnd={(event) => {
+              const start = touchStart.current;
+              touchStart.current = null;
+              if (!start) return;
+              const touch = event.changedTouches[0];
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dx) < 50 || Math.abs(dx) <= Math.abs(dy)) return;
+              const delta = dx < 0 ? 1 : -1;
+              goToSlide(activeSlide + delta, delta);
+            }}
+          >
+            <div aria-live={autoplay ? "off" : "polite"} aria-atomic="true" className="hero-slides">
+              {featured.map((manga, index) => (
+                <motion.div
+                  key={manga.id}
+                  className="hero-slide"
+                  role="group"
+                  aria-roledescription="slide"
+                  aria-label={`${index + 1} / ${featured.length}: ${manga.title}`}
+                  aria-hidden={index !== activeSlide}
+                  inert={index !== activeSlide}
+                  initial={false}
+                  animate={{
+                    opacity: index === activeSlide ? 1 : 0,
+                    x: reducedMotion || index === activeSlide ? 0 : -direction * 32,
+                  }}
+                  transition={{ duration: reducedMotion ? 0 : 0.65, ease: [0.22, 1, 0.36, 1] }}
+                  style={{ zIndex: index === activeSlide ? 1 : 0 }}
+                >
+                  <FeaturedImage
+                    key={`${manga.id}-${manga.cover}`}
+                    src={manga.cover}
+                    title={manga.title}
+                  />
+                  <div className="hero-shade" />
+                  <div className="hero-content" key={manga.id}>
+                    <span className="hero-eyebrow">
+                      <Flame size={14} /> TIÊU ĐIỂM TUẦN NÀY
+                    </span>
+                    <h1
+                      className={manga.title.length > 25 ? "long-title" : undefined}
+                    >
+                      {manga.title}
+                    </h1>
+                    <div className="hero-meta">
+                      <Rating value={manga.rating} />
+                      <span className="meta-dot" />
+                      <span>
+                        {manga.genres.slice(0, 3).join(" · ") ||
+                          manga.author ||
+                          "Manga"}
+                      </span>
+                    </div>
+                    <p>
+                      {manga.description?.split(". ").slice(0, 2).join(". ") ||
+                        `Khám phá ${manga.title}${manga.author ? ` của ${manga.author}` : ""}.`}
+                    </p>
+                    <div className="hero-buttons">
+                      <Link href={mangaHref(manga)} className="button white">
+                        <BookOpen size={17} />
+                        Đọc ngay
+                        <ArrowRight size={16} />
+                      </Link>
+                      <Link href={mangaHref(manga)} className="hero-detail-link">
+                        Chi tiết truyện
+                        <ArrowRight size={15} />
+                      </Link>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
             </div>
             <div className="hero-pagination">
               <span className="hero-counter">
-                0{(slide % featured.length) + 1}
+                0{activeSlide + 1}
                 <span> / 0{featured.length}</span>
               </span>
               <div className="hero-dots">
@@ -113,28 +197,37 @@ export function HomePage() {
                   <button
                     key={item.id}
                     aria-label={`Truyện nổi bật ${index + 1}: ${item.title}`}
-                    aria-pressed={slide % featured.length === index}
-                    className={
-                      slide % featured.length === index ? "active" : ""
-                    }
-                    onClick={() => setSlide(index)}
+                    aria-pressed={activeSlide === index}
+                    className={activeSlide === index ? "active" : ""}
+                    onClick={() => goToSlide(index, index >= activeSlide ? 1 : -1)}
                   />
                 ))}
               </div>
               <div className="hero-arrows">
+                {canRotate && (
+                  <button
+                    type="button"
+                    aria-label={autoplay ? "Tạm dừng chuyển banner" : "Tự động chuyển banner"}
+                    title={autoplay ? "Tạm dừng" : "Tự động chuyển"}
+                    onClick={() => setPaused((current) => !current)}
+                    disabled={!!reducedMotion}
+                  >
+                    {autoplay ? <Pause size={14} /> : <Play size={14} />}
+                  </button>
+                )}
                 <button
+                  disabled={!canRotate}
                   aria-label="Truyện nổi bật trước"
                   title="Truyện trước"
-                  onClick={() =>
-                    setSlide((slide + featured.length - 1) % featured.length)
-                  }
+                  onClick={() => goToSlide(activeSlide - 1, -1)}
                 >
                   <ChevronLeft size={18} />
                 </button>
                 <button
+                  disabled={!canRotate}
                   aria-label="Truyện nổi bật tiếp theo"
                   title="Truyện tiếp theo"
-                  onClick={() => setSlide((slide + 1) % featured.length)}
+                  onClick={() => goToSlide(activeSlide + 1, 1)}
                 >
                   <ChevronRight size={18} />
                 </button>
@@ -165,21 +258,6 @@ export function HomePage() {
 
         {mangas.length > 0 && (
           <>
-            <section className="home-section recommendations">
-              <SectionHeading
-                title="Có thể bạn sẽ thích"
-                subtitle="Những câu chuyện xứng đáng có trong thư viện của bạn."
-                href="/browse?sort=rating"
-              />
-              <div className="manga-grid">
-                {[...mangas.slice(1), ...mangas.slice(0, 1)]
-                  .slice(0, 6)
-                  .map((item, index) => (
-                    <MangaCard key={item.id} manga={item} index={index} />
-                  ))}
-              </div>
-            </section>
-
             <div className="home-bottom-grid">
               <section className="updates-section">
                 <SectionHeading
@@ -281,30 +359,30 @@ export function HomePage() {
           </>
         )}
 
-        {genres.length > 0 && (
-          <section className="genre-section">
-            <div>
-              <span className="eyebrow">TÌM THẾ GIỚI CỦA RIÊNG BẠN</span>
-              <h2>Hôm nay bạn muốn đọc gì?</h2>
-            </div>
-            <div className="genre-links">
-              {genres.slice(0, 10).map((genre) => (
-                <Link
-                  href={`/browse?genre=${encodeURIComponent(genre)}`}
-                  key={genre}
-                >
-                  {genre}
-                  <ArrowUpRightIcon />
-                </Link>
-              ))}
-            </div>
-          </section>
-        )}
+        {mangas.length > 0 && <ComicTypeShelves />}
       </div>
     </CatalogBoundary>
   );
 }
 
-function ArrowUpRightIcon() {
-  return <ArrowRight size={14} className="genre-arrow" />;
+function FeaturedImage({ src, title }: { src: string | null; title: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (!src || failed) {
+    return <div className="hero-image hero-image-fallback" aria-hidden="true" />;
+  }
+
+  return (
+    <Image
+      className="hero-image"
+      src={src}
+      alt={`Hình minh họa ${title}`}
+      width={900}
+      height={600}
+      unoptimized
+      loading="eager"
+      fetchPriority="high"
+      onError={() => setFailed(true)}
+    />
+  );
 }

@@ -1,3 +1,6 @@
+export type ComicType = keyof typeof import("./comic-types.mjs").comicTypeLabels;
+export interface ComicTypeOption { value: ComicType; label: string }
+
 export type MangaStatus = "ongoing" | "completed" | "hiatus" | "cancelled";
 
 export interface Manga {
@@ -8,6 +11,7 @@ export interface Manga {
   cover: string | null;
   author: string | null;
   status: MangaStatus;
+  comicType: ComicType;
   rating: number;
   views: number;
   year: number | null;

@@ -11,8 +11,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Check, X } from "lucide-react";
-import { loadCatalog, loadChapters } from "@/lib/api";
-import type { Chapter, Manga, PersonalState, ReadingEntry } from "@/lib/types";
+import { loadCatalog, loadChapters, loadComicTypes } from "@/lib/api";
+import type { Chapter, ComicTypeOption, Manga, PersonalState, ReadingEntry } from "@/lib/types";
 
 import {
   defaultReaderSettings,
@@ -100,6 +100,10 @@ function subscribe(callback: () => void) {
 
 interface AppContextValue {
   mangas: Manga[];
+  comicTypes: ComicTypeOption[];
+  comicTypesLoading: boolean;
+  comicTypesError: string | null;
+  retryComicTypes: () => void;
   loading: boolean;
   error: string | null;
   ready: boolean;
@@ -108,18 +112,27 @@ interface AppContextValue {
   updatePersonal: (update: (current: PersonalState) => PersonalState) => void;
   toggleFollow: (id: string) => void;
   toast: (message: string) => void;
+  serverCatalog?: { data: Manga[]; error?: string };
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProviders({
   children,
+  initialCatalog,
+  initialComicTypes,
 }: {
   children: React.ReactNode;
+  initialCatalog?: { data: Manga[]; error?: string };
+  initialComicTypes?: { data: ComicTypeOption[]; error?: string };
 }) {
-  const [mangas, setMangas] = useState<Manga[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [comicTypes, setComicTypes] = useState(initialComicTypes?.data ?? []);
+  const [comicTypesLoading, setComicTypesLoading] = useState(!initialComicTypes);
+  const [comicTypesError, setComicTypesError] = useState<string | null>(initialComicTypes?.error ?? null);
+  const [typeAttempt, setTypeAttempt] = useState(0);
+  const [mangas, setMangas] = useState<Manga[]>(initialCatalog?.data ?? []);
+  const [loading, setLoading] = useState(!initialCatalog);
+  const [error, setError] = useState<string | null>(initialCatalog?.error ?? null);
   const [attempt, setAttempt] = useState(0);
   const [notification, setNotification] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -132,6 +145,18 @@ export function AppProviders({
   const personal = useMemo(() => parsePersonal(snapshot), [snapshot]);
 
   useEffect(() => {
+    if (initialComicTypes && typeAttempt === 0) return;
+    let cancelled = false;
+    loadComicTypes().then((result) => {
+      if (cancelled) return;
+      setComicTypes(result.data); setComicTypesError(result.error ?? null);
+    }).catch(() => { if (!cancelled) setComicTypesError("Không thể tải loại truyện. Vui lòng thử lại."); })
+      .finally(() => { if (!cancelled) setComicTypesLoading(false); });
+    return () => { cancelled = true; };
+  }, [initialComicTypes, typeAttempt]);
+
+  useEffect(() => {
+    if (initialCatalog && attempt === 0) return;
     let cancelled = false;
     loadCatalog()
       .then((result) => {
@@ -149,7 +174,7 @@ export function AppProviders({
     return () => {
       cancelled = true;
     };
-  }, [attempt]);
+  }, [attempt, initialCatalog]);
 
   useEffect(
     () => () => {
@@ -198,6 +223,12 @@ export function AppProviders({
     <AppContext.Provider
       value={{
         mangas,
+        comicTypes,
+        comicTypesLoading,
+        comicTypesError,
+        retryComicTypes: () => {
+          setComicTypesLoading(true); setComicTypesError(null); setTypeAttempt((value) => value + 1);
+        },
         loading,
         error,
         ready,
@@ -210,6 +241,7 @@ export function AppProviders({
         updatePersonal,
         toggleFollow,
         toast,
+        serverCatalog: initialCatalog,
       }}
     >
       {children}
@@ -231,21 +263,38 @@ export function AppProviders({
   );
 }
 
+const subscribeHydration = () => () => {};
+
 export function useApp() {
   const context = useContext(AppContext);
+  // Each streamed consumer must hydrate with the same data as its server HTML,
+  // even when the provider has already finished loading the catalog.
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    () => true,
+    () => false,
+  );
   if (!context) throw new Error("AppProviders is required");
-  return context;
+  return hydrated ? context : {
+    ...context,
+    mangas: context.serverCatalog?.data ?? [],
+    personal: initialPersonal,
+    loading: !context.serverCatalog,
+    ready: false,
+    error: context.serverCatalog?.error ?? null,
+  };
 }
 
-export function useChapters(mangaId: string, chapterId?: string) {
+export function useChapters(mangaId: string, chapterId?: string, initial?: { data: Chapter[]; error?: string }) {
   const requestKey = `${mangaId}/${chapterId ?? ""}`;
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const [chapters, setChapters] = useState<Chapter[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadedKey, setLoadedKey] = useState<string | null>(initial ? requestKey : null);
+  const [chapters, setChapters] = useState<Chapter[]>(initial?.data ?? []);
+  const [loading, setLoading] = useState(!initial);
+  const [error, setError] = useState<string | null>(initial?.error ?? null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    if (initial && attempt === 0) return;
     let cancelled = false;
     loadChapters(mangaId, chapterId)
       .then((result) => {
@@ -265,7 +314,7 @@ export function useChapters(mangaId: string, chapterId?: string) {
     return () => {
       cancelled = true;
     };
-  }, [mangaId, chapterId, requestKey, attempt]);
+  }, [mangaId, chapterId, requestKey, attempt, initial]);
 
   return {
     chapters,
