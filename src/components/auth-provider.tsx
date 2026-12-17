@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { login, logout, restoreSession } from "@/lib/auth";
 import type { AuthResult, AuthUser } from "@/lib/auth-types";
 
@@ -56,14 +56,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return result.error;
   }, []);
 
-  return <AuthContext.Provider value={{ user, loading, sessionError, retry: () => {
+  const retry = useCallback(() => {
     setLoading(true);
     setAttempt((value) => value + 1);
-  }, signIn, signOut }}>{children}</AuthContext.Provider>;
+  }, []);
+  const value = useMemo(() => ({ user, loading, sessionError, retry, signIn, signOut }),
+    [user, loading, sessionError, retry, signIn, signOut]);
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
+
+const subscribeHydration = () => () => {};
 
 export function useAuth() {
   const value = useContext(AuthContext);
-  if (!value) throw new Error("AuthProvider is required");
-  return value;
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  return useMemo(() => {
+    if (!value) throw new Error("AuthProvider is required");
+    // A streamed consumer can hydrate after session restoration has finished.
+    // Its first render must still match the pending state in the server HTML.
+    return hydrated ? value : { ...value, user: null, loading: true, sessionError: null };
+  }, [value, hydrated]);
 }

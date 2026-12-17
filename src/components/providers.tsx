@@ -98,7 +98,7 @@ function subscribe(callback: () => void) {
   };
 }
 
-interface AppContextValue {
+interface CatalogContextValue {
   mangas: Manga[];
   comicTypes: ComicTypeOption[];
   comicTypesLoading: boolean;
@@ -108,14 +108,18 @@ interface AppContextValue {
   error: string | null;
   ready: boolean;
   retry: () => void;
-  personal: PersonalState;
-  updatePersonal: (update: (current: PersonalState) => PersonalState) => void;
-  toggleFollow: (id: string) => void;
-  toast: (message: string) => void;
   serverCatalog?: { data: Manga[]; error?: string };
 }
 
-const AppContext = createContext<AppContextValue | null>(null);
+interface PersonalContextValue {
+  personal: PersonalState;
+  updatePersonal: (update: (current: PersonalState) => PersonalState) => void;
+  toggleFollow: (id: string) => void;
+}
+
+const CatalogContext = createContext<CatalogContextValue | null>(null);
+const PersonalContext = createContext<PersonalContextValue | null>(null);
+const ToastContext = createContext<((message: string) => void) | null>(null);
 
 export function AppProviders({
   children,
@@ -134,15 +138,7 @@ export function AppProviders({
   const [loading, setLoading] = useState(!initialCatalog);
   const [error, setError] = useState<string | null>(initialCatalog?.error ?? null);
   const [attempt, setAttempt] = useState(0);
-  const [notification, setNotification] = useState("");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const snapshot = useSyncExternalStore(subscribe, readStorage, () => null);
-  const ready = useSyncExternalStore(
-    subscribe,
-    () => true,
-    () => false,
-  );
-  const personal = useMemo(() => parsePersonal(snapshot), [snapshot]);
+  const ready = useSyncExternalStore(subscribeHydration, () => true, () => false);
 
   useEffect(() => {
     if (initialComicTypes && typeAttempt === 0) return;
@@ -176,19 +172,35 @@ export function AppProviders({
     };
   }, [attempt, initialCatalog]);
 
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
-
-  const toast = useCallback((message: string) => {
-    setNotification(message);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => setNotification(""), 3500);
+  const retryComicTypes = useCallback(() => {
+    setComicTypesLoading(true);
+    setComicTypesError(null);
+    setTypeAttempt((value) => value + 1);
   }, []);
+  const retry = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setAttempt((value) => value + 1);
+  }, []);
+  const value = useMemo(() => ({
+    mangas, comicTypes, comicTypesLoading, comicTypesError, retryComicTypes,
+    loading, error, ready, retry, serverCatalog: initialCatalog,
+  }), [mangas, comicTypes, comicTypesLoading, comicTypesError, retryComicTypes,
+    loading, error, ready, retry, initialCatalog]);
 
+  return (
+    <CatalogContext.Provider value={value}>
+      <Notifications>
+        <PersonalProvider>{children}</PersonalProvider>
+      </Notifications>
+    </CatalogContext.Provider>
+  );
+}
+
+function PersonalProvider({ children }: { children: React.ReactNode }) {
+  const toast = useToast();
+  const snapshot = useSyncExternalStore(subscribe, readStorage, () => null);
+  const personal = useMemo(() => parsePersonal(snapshot), [snapshot]);
   const updatePersonal = useCallback(
     (update: (current: PersonalState) => PersonalState) => {
       try {
@@ -219,70 +231,78 @@ export function AppProviders({
     [updatePersonal],
   );
 
+  const value = useMemo(() => ({ personal, updatePersonal, toggleFollow }),
+    [personal, updatePersonal, toggleFollow]);
+  return <PersonalContext.Provider value={value}>{children}</PersonalContext.Provider>;
+}
+
+function Notifications({ children }: { children: React.ReactNode }) {
+  const [notification, setNotification] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const toast = useCallback((message: string) => {
+    setNotification(message);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setNotification(""), 3500);
+  }, []);
+
   return (
-    <AppContext.Provider
-      value={{
-        mangas,
-        comicTypes,
-        comicTypesLoading,
-        comicTypesError,
-        retryComicTypes: () => {
-          setComicTypesLoading(true); setComicTypesError(null); setTypeAttempt((value) => value + 1);
-        },
-        loading,
-        error,
-        ready,
-        retry: () => {
-          setLoading(true);
-          setError(null);
-          setAttempt((value) => value + 1);
-        },
-        personal,
-        updatePersonal,
-        toggleFollow,
-        toast,
-        serverCatalog: initialCatalog,
-      }}
-    >
+    <ToastContext.Provider value={toast}>
       {children}
       {notification && (
         <div className="toast" role="status">
           <Check size={18} />
           <span>{notification}</span>
-          <button
-            className="icon-button"
-            title="Đóng thông báo"
-            aria-label="Đóng thông báo"
-            onClick={() => setNotification("")}
-          >
-            <X size={16} />
-          </button>
+          <button className="icon-button" title="Đóng thông báo" aria-label="Đóng thông báo"
+            onClick={() => setNotification("")}><X size={16} /></button>
         </div>
       )}
-    </AppContext.Provider>
+    </ToastContext.Provider>
   );
 }
 
 const subscribeHydration = () => () => {};
 
+export function useCatalog() {
+  const context = useContext(CatalogContext);
+  // Streamed consumers must hydrate with the catalog used for their server HTML.
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  return useMemo(() => {
+    if (!context) throw new Error("AppProviders is required");
+    return hydrated ? context : {
+      ...context,
+      mangas: context.serverCatalog?.data ?? [],
+      loading: !context.serverCatalog,
+      ready: false,
+      error: context.serverCatalog?.error ?? null,
+    };
+  }, [context, hydrated]);
+}
+
+export function usePersonal() {
+  const context = useContext(PersonalContext);
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  return useMemo(() => {
+    if (!context) throw new Error("AppProviders is required");
+    return hydrated ? context : { ...context, personal: initialPersonal };
+  }, [context, hydrated]);
+}
+
+export function useToast() {
+  const toast = useContext(ToastContext);
+  if (!toast) throw new Error("AppProviders is required");
+  return toast;
+}
+
+// Compatibility for consumers that need all three domains.
 export function useApp() {
-  const context = useContext(AppContext);
-  // Each streamed consumer must hydrate with the same data as its server HTML,
-  // even when the provider has already finished loading the catalog.
-  const hydrated = useSyncExternalStore(
-    subscribeHydration,
-    () => true,
-    () => false,
-  );
-  if (!context) throw new Error("AppProviders is required");
-  return hydrated ? context : {
-    ...context,
-    mangas: context.serverCatalog?.data ?? [],
-    personal: initialPersonal,
-    loading: !context.serverCatalog,
-    ready: false,
-    error: context.serverCatalog?.error ?? null,
-  };
+  return { ...useCatalog(), ...usePersonal(), toast: useToast() };
 }
 
 export function useChapters(mangaId: string, chapterId?: string, initial?: { data: Chapter[]; error?: string }) {

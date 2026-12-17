@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import {
   ArrowDown,
@@ -18,7 +18,8 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { compactNumber, mangaHref } from "@/lib/types";
-import { useApp } from "./providers";
+import { useCatalog, usePersonal } from "./providers";
+import { useMotionActivity } from "./motion-activity";
 import { ComicTypeShelves } from "./comic-types";
 import holiday from "./christmas.module.css";
 import {
@@ -31,7 +32,8 @@ import {
 } from "./ui";
 
 export function HomePage() {
-  const { mangas, personal } = useApp();
+  const { mangas } = useCatalog();
+  const { personal } = usePersonal();
   const [slide, setSlide] = useState(0);
   const [direction, setDirection] = useState(1);
   const [hovered, setHovered] = useState(false);
@@ -39,12 +41,13 @@ export function HomePage() {
   const [paused, setPaused] = useState(false);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
   const reducedMotion = useReducedMotion();
+  const { observe: observeHero, active: heroActive } = useMotionActivity();
   const [rankBy, setRankBy] = useState<"views" | "rating">("views");
   const featured = mangas.slice(0, 3);
   const activeSlide = slide % (featured.length || 1);
   const manga = featured[activeSlide];
   const canRotate = featured.length > 1;
-  const autoplay = canRotate && !paused && !reducedMotion;
+  const autoplay = canRotate && !paused && !reducedMotion && heroActive;
 
   function goToSlide(index: number, nextDirection: number) {
     if (!canRotate) return;
@@ -61,10 +64,10 @@ export function HomePage() {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [autoplay, hovered, focused, featured.length, slide]);
-  const recent = [...mangas]
+  const recent = useMemo(() => [...mangas]
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 6);
-  const ranked = [...mangas].sort((a, b) => b[rankBy] - a[rankBy]).slice(0, 5);
+    .slice(0, 6), [mangas]);
+  const ranked = useMemo(() => [...mangas].sort((a, b) => b[rankBy] - a[rankBy]).slice(0, 5), [mangas, rankBy]);
   const continued = personal.history.find((entry) =>
     mangas.some((item) => item.id === entry.mangaId),
   );
@@ -90,6 +93,7 @@ export function HomePage() {
           />
         ) : (
           <section
+            ref={observeHero}
             className="feature-hero"
             aria-label="Truyện nổi bật"
             aria-roledescription="trình chiếu"

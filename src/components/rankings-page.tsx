@@ -1,18 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowUpRight, Eye, Star, TrendingUp } from "lucide-react";
 import { compactNumber, mangaHref, statusLabels } from "@/lib/types";
-import { useApp } from "./providers";
+import { useCatalog } from "./providers";
 import { CatalogBoundary, Cover, EmptyState, Rating } from "./ui";
 
 export function RankingsPage() {
-  const { mangas } = useApp();
+  const { mangas } = useCatalog();
   const [sort, setSort] = useState<"views" | "rating">("views");
-  const sorted = [...mangas].sort(
+  const sorted = useMemo(() => [...mangas].sort(
     (a, b) => b[sort] - a[sort] || b.views - a.views,
-  );
+  ), [mangas, sort]);
   return (
     <div className="container inner-page">
       <div className="breadcrumb">

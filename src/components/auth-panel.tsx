@@ -5,11 +5,11 @@ import Link from "next/link";
 import { ArrowRight, BookOpen, Check, Eye, EyeOff, LayoutDashboard, LoaderCircle, LockKeyhole, LogOut, Mail, ShieldCheck, UserPlus } from "lucide-react";
 import { register } from "@/lib/auth";
 import { useAuth } from "./auth-provider";
-import { useApp } from "./providers";
+import { useToast } from "./providers";
 
 export function SignOutButton({ className = "button secondary" }: { className?: string }) {
   const { signOut } = useAuth();
-  const { toast } = useApp();
+  const toast = useToast();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   return <div className="sign-out-control">
@@ -33,7 +33,7 @@ export function SignOutButton({ className = "button secondary" }: { className?: 
 
 export function AuthPanel({ registering = false }: { registering?: boolean }) {
   const { user, loading, sessionError, retry, signIn } = useAuth();
-  const { toast } = useApp();
+  const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");

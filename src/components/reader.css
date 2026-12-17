@@ -464,3 +464,12 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Fill the existing reading area while the selected mode's code loads. */
+.mr-mode-loading {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  color: var(--mr-muted);
+}

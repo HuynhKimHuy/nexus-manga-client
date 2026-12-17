@@ -3,6 +3,7 @@ import { PageSkeleton } from "@/components/ui";
 import type { Metadata } from "next";
 import { AppProviders } from "@/components/providers";
 import { SiteShell } from "@/components/site-shell";
+import { UploadWorkspaceProvider } from "@/components/upload-workspace";
 import { AuthProvider } from "@/components/auth-provider";
 import { connection } from "next/server";
 import { getServerCatalog, getServerComicTypes } from "@/lib/server-catalog";
@@ -34,9 +35,11 @@ async function CatalogProviders({ children }: { children: React.ReactNode }) {
         "@context": "https://schema.org", "@type": "WebSite", name: siteName,
         url: url.href, description: siteDescription, inLanguage: "vi-VN",
       }) }} />
-      <Suspense fallback={<PageSkeleton />}>
-        <SiteShell>{children}</SiteShell>
-      </Suspense>
+      <UploadWorkspaceProvider>
+        <Suspense fallback={<PageSkeleton />}>
+          <SiteShell>{children}</SiteShell>
+        </Suspense>
+      </UploadWorkspaceProvider>
     </AuthProvider>
   </AppProviders>;
 }

@@ -15,7 +15,7 @@ import {
   Settings2,
   UserRound,
 } from "lucide-react";
-import { useApp } from "./providers";
+import { usePersonal, useToast } from "./providers";
 import { AccountLayout } from "./account-layout";
 import { Modal } from "./modal";
 import { ReaderPreferences } from "./reader-preferences";
@@ -26,7 +26,8 @@ import { useAuth } from "./auth-provider";
 export function ProfilePage() {
   const params = useSearchParams();
   const { user } = useAuth();
-  const { personal, updatePersonal, toast } = useApp();
+  const { personal, updatePersonal } = usePersonal();
+  const toast = useToast();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(personal.profile.name);
   const [bio, setBio] = useState(personal.profile.bio);

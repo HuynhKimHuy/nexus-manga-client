@@ -1,6 +1,8 @@
 "use client";
 
 import {
+  memo,
+  useCallback,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
@@ -16,7 +18,7 @@ import { bookImageWindow, bookPageRatio, visibleBookPages } from "@/lib/reader-s
 import { ReaderImage } from "./reader-image";
 import { useReducedMotion, type ReaderHandle } from "./reader-hooks";
 
-export function BookReader({
+export const BookReader = memo(function BookReader({
   pages,
   title,
   settings,
@@ -40,6 +42,7 @@ export function BookReader({
   const engine = useRef<Book | null>(null);
   const pageRef = useRef(initialPage);
   const [double, setDouble] = useState(false);
+  const [openingPage] = useState(initialPage);
   const [pageRatios, setPageRatios] = useState<Record<string, number>>({});
   const reduced = useReducedMotion();
   const animate = settings.animation && !reduced;
@@ -59,8 +62,21 @@ export function BookReader({
   } | null>(null);
   const window = bookImageWindow(view.first, view.last, pages.length);
   const ratio = bookPageRatio(
-    pages.slice(view.first - 1, view.last).map((src) => pageRatios[src]),
+    pages.slice(view.first - 1, visibleBookPages(view.first, pages.length, double).last)
+      .map((src) => pageRatios[src]),
   );
+
+  // Wait for the opening spread to settle instead of creating a provisional
+  // engine and immediately destroying it when the first image reveals its size.
+  const openingReady = pages.slice(openingPage - 1,
+    visibleBookPages(openingPage, pages.length, double).last)
+    .every((src) => pageRatios[src] !== undefined);
+  const recordRatio = useCallback((src: string, ratio?: number) => {
+    setPageRatios((current) => {
+      const next = ratio ?? current[src] ?? 764 / 1200;
+      return current[src] === next ? current : { ...current, [src]: next };
+    });
+  }, []);
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -74,6 +90,7 @@ export function BookReader({
   }, [settings.display]);
 
   useEffect(() => {
+    if (!openingReady) return;
     let cancelled = false;
     let book: Book | undefined;
     import("@openpageflip/core")
@@ -137,7 +154,7 @@ export function BookReader({
       engine.current = null;
       book?.destroy();
     };
-  }, [pages, double, settings.direction, animate, ratio]);
+  }, [pages, double, settings.direction, animate, ratio, openingReady]);
 
   // The engine owns the outer sheets; React only changes their image children.
   useLayoutEffect(() => {
@@ -248,17 +265,13 @@ export function BookReader({
                 inert={index < view.first - 1 || index > view.last - 1}
               >
                 {index >= window.start && index <= window.end ? (
-                  <ReaderImage
+                  <BookPageImage
                     src={src}
                     page={index}
                     title={title}
-                    eager
-                    onDimensions={(width, height) => {
-                      const next = width / height;
-                      setPageRatios((current) => current[src] === next
-                        ? current
-                        : { ...current, [src]: next });
-                    }}
+                    ratio={pageRatios[src]}
+                    visible={index >= view.first - 1 && index <= view.last - 1}
+                    onRatio={recordRatio}
                   />
                 ) : (
                   <div className="mr-unloaded-page" aria-hidden="true" />
@@ -270,4 +283,26 @@ export function BookReader({
       </div>
     </div>
   );
-}
+}, (previous, next) =>
+  // initialPage is a mount seed; the engine and view state own subsequent turns.
+  previous.pages === next.pages && previous.title === next.title &&
+  previous.ref === next.ref && previous.onPageChange === next.onPageChange &&
+  previous.onBusyChange === next.onBusyChange && previous.onFallback === next.onFallback &&
+  (Object.keys(previous.settings) as (keyof ReaderSettings)[])
+    .every((key) => previous.settings[key] === next.settings[key]),
+);
+
+const BookPageImage = memo(function BookPageImage({ src, page, title, ratio, visible, onRatio }: {
+  src: string;
+  page: number;
+  title: string;
+  ratio?: number;
+  visible: boolean;
+  onRatio: (src: string, ratio?: number) => void;
+}) {
+  const dimensions = useCallback((width: number, height: number) => onRatio(src, width / height), [src, onRatio]);
+  // Errors also settle: the retry UI must remain usable if an opening image fails.
+  const settled = useCallback(() => onRatio(src), [src, onRatio]);
+  return <ReaderImage src={src} page={page} title={title} eager initialRatio={ratio}
+    fetchPriority={visible ? "high" : "low"} onDimensions={dimensions} onLoad={settled} />;
+});

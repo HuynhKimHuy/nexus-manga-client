@@ -16,7 +16,7 @@ const source = ts.transpileModule(readFileSync(filename, "utf8"), {
 }).outputText;
 const compiledModule = { exports: {} };
 const load = (name) => {
-  if (name === "./providers") return { useApp: () => context };
+  if (name === "./providers") return { useCatalog: () => context };
   if (name === "@/lib/comic-types.mjs") return require("../src/lib/comic-types.mjs");
   if (name === "@/lib/comic-type-groups.mjs") return require("../src/lib/comic-type-groups.mjs");
   if (name.endsWith(".module.css")) return { __esModule: true, default: new Proxy({}, { get: (_, key) => key }) };

@@ -12,13 +12,13 @@ function id(value: string) {
   return value;
 }
 
-async function credentials() {
-  // Always verify the refresh credential with the backend before trusting role.
+async function credentials(forceRefresh = false) {
+  // Verify the current access credential with the backend before trusting role.
   // A decoded browser JWT alone is never proof of the current account or role.
-  const session = await restoreSession();
-  if (session.error) throw new Error(session.error);
-  if (!session.user) throw new Error("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
-  if (session.user.role?.toUpperCase() !== "ADMIN") throw new Error("Chỉ quản trị viên được thực hiện thao tác này.");
+  const session = await restoreSession(forceRefresh);
+  if (session.error) throw new AdminApiError(session.error, session.status ?? 503);
+  if (!session.user) throw new AdminApiError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", session.status ?? 401);
+  if (session.user.role?.toUpperCase() !== "ADMIN") throw new AdminApiError("Chỉ quản trị viên được thực hiện thao tác này.", 403);
   const token = (await cookies()).get("nexus-manga:access")?.value;
   if (!token) throw new Error("Phiên đăng nhập không hợp lệ.");
   return token;
@@ -34,13 +34,32 @@ class AdminApiError extends Error {
   }
 }
 
-async function request<T>(token: string, path: string, method = "GET", body?: object | FormData, withMeta = false): Promise<T> {
+type AdminCredential = { token: string; refreshing?: Promise<string> };
+
+async function request<T>(credential: AdminCredential, path: string, method = "GET", body?: object | FormData, withMeta = false, retried = false): Promise<T> {
+  const token = credential.token;
   const multipart = body instanceof FormData;
-  const response = await fetch(`${apiBase()}${path}`, {
-    method, headers: { Authorization: `Bearer ${token}`, ...(!multipart && body ? { "Content-Type": "application/json" } : {}) },
-    ...(body ? { body: multipart ? body : JSON.stringify(body) } : {}),
-    cache: "no-store", signal: AbortSignal.timeout(multipart ? 180_000 : 15_000),
-  });
+  const started = Date.now();
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method, headers: { Authorization: `Bearer ${token}`, ...(!multipart && body ? { "Content-Type": "application/json" } : {}) },
+      ...(body ? { body: multipart ? body : JSON.stringify(body) } : {}),
+      cache: "no-store", signal: AbortSignal.timeout(multipart ? 180_000 : 15_000),
+    });
+  } catch (error) {
+    console.error("[admin-api] request failed", { method, path: path.split("?")[0], durationMs: Date.now() - started, reason: error instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(error.name) ? error.name : "NetworkError" });
+    throw error;
+  }
+  if (response.status === 401 && !retried) {
+    console.warn("[admin-api] refreshing rejected credential", { method, path: path.split("?")[0], status: 401 });
+    // Retry only an explicit authentication rejection, never an ambiguous POST.
+    if (credential.token === token) {
+      credential.refreshing ??= credentials(true).then((fresh) => { credential.token = fresh; return fresh; });
+      await credential.refreshing;
+    }
+    return request<T>(credential, path, method, body, withMeta, true);
+  }
   if (!response.ok) {
     const messages: Record<number, string> = {
       400: "Dữ liệu chưa hợp lệ. Kiểm tra các trường và định dạng ảnh.",
@@ -62,6 +81,7 @@ async function request<T>(token: string, path: string, method = "GET", body?: ob
       ? payload.error.details.filter((item: { field?: unknown; message?: unknown }) => typeof item?.field === "string" && typeof item?.message === "string").slice(0, 15).map((item: { field: string; message: string }) => `${item.field}: ${item.message}`).join("; ").slice(0, 1500) : "";
     const fallback = messages[response.status] ?? `Máy chủ trả về lỗi ${response.status}. Vui lòng thử lại.`;
     const explanation = [details, fieldDetails].filter(Boolean).join("\n");
+    console.error("[admin-api] request rejected", { method, path: path.split("?")[0], status: response.status, code, requestId, durationMs: Date.now() - started });
     throw new AdminApiError(explanation ? `${fallback} ${explanation}` : fallback, response.status, code, requestId, method !== "GET" && response.status >= 500);
   }
   if (response.status === 204) return null as T;
@@ -70,8 +90,8 @@ async function request<T>(token: string, path: string, method = "GET", body?: ob
   return result.data ?? result;
 }
 
-async function result<T>(work: (token: string) => Promise<T>): Promise<AdminResult<T>> {
-  try { return { data: await work(await credentials()) }; }
+async function result<T>(work: (token: AdminCredential) => Promise<T>): Promise<AdminResult<T>> {
+  try { return { data: await work({ token: await credentials() }) }; }
   catch (error) {
     if (error instanceof AdminApiError) return { error: error.message, status: error.status, ...(error.code ? { code: error.code } : {}), ...(error.requestId ? { requestId: error.requestId } : {}), uncertain: error.uncertain };
     const timedOut = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
@@ -104,9 +124,7 @@ export async function loadAdminCatalog(): Promise<AdminResult<{ mangas: AdminMan
   return result(async (token) => {
     const mangas: AdminManga[] = [];
     for (let page = 1, totalPages = 1; page <= totalPages; page++) {
-      const response = await fetch(`${apiBase()}/mangas?limit=50&page=${page}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
-      if (!response.ok) throw new Error("Không thể tải danh sách truyện.");
-      const payload = await response.json();
+      const payload = await request<{ data: AdminManga[]; meta: { totalPages: number } }>(token, `/mangas?limit=50&page=${page}`, "GET", undefined, true);
       mangas.push(...payload.data); totalPages = payload.meta.totalPages;
     }
     return { mangas, genres: await request<AdminGenre[]>(token, "/genres") };
@@ -205,9 +223,8 @@ export async function loadAdminChapters(mangaId: string): Promise<AdminResult<Ad
   return result(async (token) => {
     const chapters: AdminChapter[] = [];
     for (let page = 1, totalPages = 1; page <= totalPages; page++) {
-      const response = await fetch(`${apiBase()}/mangas/${id(mangaId)}/chapters?limit=50&page=${page}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15_000) });
-      if (!response.ok) throw new Error("Không thể tải danh sách chương.");
-      const payload = await response.json(); chapters.push(...payload.data); totalPages = payload.meta.totalPages;
+      const payload = await request<{ data: AdminChapter[]; meta: { totalPages: number } }>(token, `/mangas/${id(mangaId)}/chapters?limit=50&page=${page}`, "GET", undefined, true);
+      chapters.push(...payload.data); totalPages = payload.meta.totalPages;
     }
     return chapters.sort((a, b) => Number(a.number) - Number(b.number));
   });

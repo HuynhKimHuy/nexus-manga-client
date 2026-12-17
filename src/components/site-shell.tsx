@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   ArrowUpRight,
@@ -17,7 +17,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { useApp } from "./providers";
+import { useCatalog } from "./providers";
 import { ChristmasGreeting, HomeSnow } from "./christmas";
 import holiday from "./christmas.module.css";
 import anime from "./anime.module.css";
@@ -48,12 +48,12 @@ const links = [
 export function SiteShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { mangas } = useApp();
+  const { mangas } = useCatalog();
   const { user, loading: authLoading, sessionError } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [query, setQuery] = useState("");
   const reader = pathname.startsWith("/read/");
-  const genres = [...new Set(mangas.flatMap((manga) => manga.genres))];
+  const genres = useMemo(() => [...new Set(mangas.flatMap((manga) => manga.genres))], [mangas]);
 
   if (pathname.startsWith("/dashboard")) return (
     <MotionConfig reducedMotion="user">

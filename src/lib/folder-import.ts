@@ -6,7 +6,7 @@ const order = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 const types: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
 export function imageType(name: string) { return types[name.split(".").at(-1)?.toLowerCase() ?? ""]; }
 export function chapterNumber(name: string) {
-  const match = /^(?:chapter\s*)?(\d{1,6}(?:\.\d{1,2})?)$/i.exec(name.trim());
+  const match = /^(?:(?:chapter|chương)\s*)?(\d{1,6}(?:\.\d{1,2})?)$/i.exec(name.normalize("NFC").trim());
   return match && Number(match[1]) > 0 ? String(Number(match[1])) : null;
 }
 
@@ -44,6 +44,6 @@ export function scanFolder<T extends FolderFile>(files: T[]) {
     if (chapter.title.trim().length > 255) problems.push(`${chapter.title}: tên chương vượt 255 ký tự.`);
   }
   if (ignoredFiles.length) notices.push(`Bỏ qua ${ignoredFiles.length} tệp không đúng cấu trúc hoặc định dạng (gồm metadata và thư mục lồng sâu).`);
-  if (!chapters.size) problems.push("Không tìm thấy chương. Chọn thư mục gốc chứa Chapter 1/01.jpg hoặc Chapter 1.cbz.");
+  if (!chapters.size) problems.push("Không tìm thấy chương. Chọn thư mục gốc chứa Chương 1/01.jpg, Chapter 1/01.jpg hoặc Chương 1.cbz.");
   return { chapters: [...chapters.values()].sort((a, b) => Number(a.number) - Number(b.number)), notices, problems, ignoredFiles };
 }

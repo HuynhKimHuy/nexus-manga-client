@@ -14,7 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { chapterHref, mangaHref } from "@/lib/types";
-import { useApp } from "./providers";
+import { useCatalog, usePersonal } from "./providers";
 import { AccountLayout } from "./account-layout";
 import { CatalogBoundary, Cover, EmptyState, RelativeTime } from "./ui";
 import { Modal } from "./modal";
@@ -37,7 +37,8 @@ function LibraryContent({
   historyView: boolean;
   initialTab: "following" | "completed";
 }) {
-  const { mangas, personal, updatePersonal, toggleFollow } = useApp();
+  const { mangas } = useCatalog();
+  const { personal, updatePersonal, toggleFollow } = usePersonal();
   const [tab, setTab] = useState(initialTab);
   const [query, setQuery] = useState("");
   const [clearOpen, setClearOpen] = useState(false);

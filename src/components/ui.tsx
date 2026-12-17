@@ -16,7 +16,8 @@ import {
 } from "lucide-react";
 import type { Manga } from "@/lib/types";
 import { mangaHref, relativeTime, statusLabels } from "@/lib/types";
-import { useApp } from "./providers";
+import { useCanHover } from "./motion-activity";
+import { useCatalog, usePersonal } from "./providers";
 
 export function Cover({
   manga,
@@ -77,7 +78,8 @@ export function RelativeTime({ date }: { date: string }) {
 
 export function MangaCard({ manga, index }: { manga: Manga; index?: number }) {
   const reduceMotion = useReducedMotion();
-  const { personal, toggleFollow } = useApp();
+  const canHover = useCanHover();
+  const { personal, toggleFollow } = usePersonal();
   const following = personal.following.includes(manga.id);
   return (
     <motion.article
@@ -85,7 +87,7 @@ export function MangaCard({ manga, index }: { manga: Manga; index?: number }) {
       initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.15 }}
-      whileHover={reduceMotion ? undefined : { y: -5, transition: { type: "spring", stiffness: 350, damping: 24, delay: 0 } }}
+      whileHover={reduceMotion || !canHover ? undefined : { y: -5, transition: { type: "spring", stiffness: 350, damping: 24, delay: 0 } }}
       transition={{ duration: reduceMotion ? 0 : 0.3, delay: reduceMotion ? 0 : Math.min(index ?? 0, 5) * 0.045 }}
     >
       <div className="card-art">
@@ -217,7 +219,7 @@ export function PageSkeleton({ count = 6 }: { count?: number }) {
 }
 
 export function CatalogBoundary({ children }: { children: React.ReactNode }) {
-  const { loading, error, retry } = useApp();
+  const { loading, error, retry } = useCatalog();
   if (loading) return <PageSkeleton />;
   if (error)
     return (

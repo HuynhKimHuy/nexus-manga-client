@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Clock3, Download, FileImage, FolderOpen, LoaderCircle, RefreshCw, Upload, XCircle } from "lucide-react";
+import { AlertCircle, CheckCircle2, ChevronDown, Clock3, Download, FileImage, FolderOpen, LoaderCircle, RefreshCw, Upload, XCircle } from "lucide-react";
 import { loadAdminChapters, saveAdminChapter } from "@/lib/admin";
 import { imageType, scanFolder } from "@/lib/folder-import";
 import { reconcileUploads, runUploadQueue, uploadCounts, type UploadEntries, type UploadState } from "@/lib/upload-queue";
@@ -12,8 +12,10 @@ import styles from "./admin.module.css";
 const labels: Record<UploadState, string> = { ready: "Chờ tải", uploading: "Đang tải", success: "Thành công", exists: "Đã tồn tại", failed: "Thất bại", uncertain: "Cần xác nhận" };
 const icons = { ready: Clock3, uploading: LoaderCircle, success: CheckCircle2, exists: CheckCircle2, failed: XCircle, uncertain: AlertCircle };
 
-export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange }: {
-  mangaId: string; onBack: () => void; onChanged: () => void; onBusyChange: (busy: boolean) => void;
+export type UploadProgress = { processed: number; total: number; active?: string; issues: number };
+
+export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onProgress }: {
+  mangaId: string; onBack: () => void; onChanged: () => void; onBusyChange: (busy: boolean) => void; onProgress: (progress: UploadProgress) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const stop = useRef(false);
@@ -94,17 +96,20 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange }: {
   const counts = uploadCounts(entries, chapters.map((chapter) => chapter.number));
   const processed = counts.success + counts.exists + counts.failed + counts.uncertain;
   const active = chapters.find((chapter) => entries[chapter.number]?.state === "uploading");
+  useEffect(() => {
+    onProgress({ processed, total: chapters.length, active: active?.number, issues: counts.failed + counts.uncertain });
+  }, [onProgress, processed, chapters.length, active?.number, counts.failed, counts.uncertain]);
   const hasResults = Object.keys(entries).length > 0;
   const canRun = chapters.length > 0 && !scan?.problems.length && (counts.ready > 0 || counts.failed > 0);
 
   return <div className={styles.form}>
     <button className="text-link" disabled={busy} onClick={onBack}>← Danh sách chương</button>
-    <div><h3>Upload truyện từ thư mục</h3><p className={styles.help}>Chọn thư mục truyện chứa Chapter 1, Chapter 2… hoặc các tệp Chapter 1.cbz. Mỗi chương có kết quả riêng; chương đã tồn tại được bỏ qua.</p></div>
+    <div><h3>Upload truyện từ thư mục</h3><p className={styles.help}>Chọn thư mục truyện chứa Chương 1, Chương 2… hoặc các tệp Chương 1.cbz (cũng nhận Chapter 1 hoặc 1). Mỗi chương có kết quả riêng; chương đã tồn tại được bỏ qua.</p></div>
     <div className={styles.formFields}><label>Thư mục truyện<input ref={input} aria-label="Chọn thư mục truyện" type="file" multiple disabled={busy} onClick={(event) => { event.currentTarget.value = ""; }} onChange={(event) => {
       if (!event.target.files?.length) return;
       setScan(scanFolder(Array.from(event.target.files))); setEntries({}); setError(""); setSummary(""); setFilter("all");
     }} /></label></div>
-    <p className={styles.help}>Ảnh JPEG/PNG/WebP: tối đa 100 ảnh, 15 MiB/ảnh và 80 MiB/chương. CBZ: tối đa 80 MiB/tệp. Giữ màn hình mở khi tải; nút Dừng sẽ chờ chương hiện tại hoàn tất.</p>
+    <p className={styles.help}>Ảnh JPEG/PNG/WebP: tối đa 100 ảnh, 15 MiB/ảnh và 80 MiB/chương. CBZ: tối đa 80 MiB/tệp. Có thể thu gọn cửa sổ và chuyển trang trong ứng dụng. Giữ tab trình duyệt mở khi tải; nút Dừng sẽ chờ chương hiện tại hoàn tất.</p>
     {scan && <>
       <div className={styles.importSummary}><FolderOpen size={20} /><strong>{chapters.length} chương</strong><span>{(chapters.reduce((sum, chapter) => sum + chapter.size, 0) / 1024 / 1024).toFixed(1)} MiB</span>{hasResults && <button type="button" className="text-link" onClick={downloadReport}><Download size={14} />Tải báo cáo</button>}</div>
       {scan.notices.map((notice) => <p className={styles.help} key={notice}>{notice}</p>)}
@@ -116,7 +121,23 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange }: {
       <ol className={styles.importResults}>{chapters.filter((chapter) => filter === "all" || (entries[chapter.number]?.state ?? "ready") === filter).map((chapter) => {
         const entry = entries[chapter.number] ?? { state: "ready" as const };
         const Icon = icons[entry.state];
-        return <li key={chapter.number} data-state={entry.state}><div className={styles.resultHeader}><strong>Chương {chapter.number}</strong><span className={styles.resultBadge}><Icon size={14} className={entry.state === "uploading" ? "auth-spinner" : undefined} />{labels[entry.state]}</span></div><p className={styles.help}><FileImage size={13} /> {chapter.archive ? chapter.archive.name : `${chapter.files.length} ảnh`} · {(chapter.size / 1024 / 1024).toFixed(1)} MiB</p>{entry.message && <p className={styles.resultMessage}>{entry.message}</p>}{(entry.code || entry.status || entry.requestId) && <details className={styles.resultDetails}><summary>Chi tiết lỗi</summary>{entry.status && <p>HTTP: {entry.status}</p>}{entry.code && <p>Mã lỗi: {entry.code}</p>}{entry.requestId && <p>Mã yêu cầu: <code>{entry.requestId}</code></p>}</details>}{!chapter.archive && <details className={styles.resultDetails}><summary>Xem {chapter.files.length} tệp và thứ tự ảnh</summary><ol className={styles.fileList}>{chapter.files.map((file) => <li key={file.webkitRelativePath}>{file.name}</li>)}</ol></details>}{entry.chapterId && entry.published && <Link className="text-link" href={chapterHref(mangaId, entry.chapterId)}>Mở chương đã xuất bản ↗</Link>}</li>;
+        return <li key={chapter.number} data-state={entry.state}>
+          <details className={styles.chapterResult} open={entry.state === "failed" || entry.state === "uncertain"}>
+            <summary className={styles.resultHeader}>
+              <strong>Chương {chapter.number}</strong>
+              <span className={styles.resultSource} title={chapter.archive?.name ?? `${chapter.files.length} ảnh`}>{chapter.archive?.name ?? `${chapter.files.length} ảnh`} · {(chapter.size / 1024 / 1024).toFixed(1)} MiB</span>
+              <span className={styles.resultBadge} title={entry.message}><Icon size={13} className={entry.state === "uploading" ? "auth-spinner" : undefined} />{labels[entry.state]}</span>
+              {entry.chapterId && entry.published && <Link className="text-link" href={chapterHref(mangaId, entry.chapterId)} aria-label={`Mở chương ${chapter.number} đã xuất bản`}>Mở ↗</Link>}
+              <ChevronDown size={14} className={styles.resultChevron} aria-hidden="true" />
+            </summary>
+            <div className={styles.resultBody}>
+              <p className={styles.help}><FileImage size={13} /> {chapter.archive?.name ?? `${chapter.files.length} ảnh`} · {(chapter.size / 1024 / 1024).toFixed(1)} MiB</p>
+              {entry.message && <p className={styles.resultMessage}>{entry.message}</p>}
+              {(entry.code || entry.status || entry.requestId) && <details className={styles.resultDetails}><summary>Chi tiết lỗi</summary>{entry.status && <p>HTTP: {entry.status}</p>}{entry.code && <p>Mã lỗi: {entry.code}</p>}{entry.requestId && <p>Mã yêu cầu: <code>{entry.requestId}</code></p>}</details>}
+              {!chapter.archive && <details className={styles.resultDetails}><summary>Xem {chapter.files.length} tệp và thứ tự ảnh</summary><ol className={styles.fileList}>{chapter.files.map((file) => <li key={file.webkitRelativePath}>{file.name}</li>)}</ol></details>}
+            </div>
+          </details>
+        </li>;
       })}</ol>
       <div className={styles.actions}><button className="button primary" disabled={busy || !canRun} onClick={() => { void run(); }}><Upload size={16} />{busy ? "Đang xử lý…" : hasResults ? "Tải tiếp / thử lại chương lỗi" : "Upload và xuất bản"}</button>{counts.uncertain > 0 && <button className="button secondary" disabled={busy} onClick={() => { void verify(); }}><RefreshCw size={15} />Kiểm tra kết quả trên máy chủ</button>}{busy && <button className="button secondary" onClick={() => { stop.current = true; setSummary("Đang chờ chương hiện tại hoàn tất để dừng…"); }}>Dừng sau chương này</button>}</div>
     </>}

@@ -4,4 +4,4 @@ export interface AuthUser {
   role: string;
 }
 
-export type AuthResult = { user: AuthUser | null; error?: string };
+export type AuthResult = { user: AuthUser | null; error?: string; status?: number };

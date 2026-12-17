@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -15,7 +15,7 @@ import {
 } from "lucide-react";
 import { isComicType } from "@/lib/comic-types.mjs";
 import { mangaHref, statusLabels, type Manga } from "@/lib/types";
-import { useApp } from "./providers";
+import { useCatalog } from "./providers";
 import { CatalogBoundary, Cover, EmptyState, MangaCard, Rating } from "./ui";
 import { Modal } from "./modal";
 import { ComicTypeStatus } from "./comic-types";
@@ -35,7 +35,7 @@ function BrowseContent({
   view: "grid" | "list";
   setView: (value: "grid" | "list") => void;
 }) {
-  const { mangas, comicTypes } = useApp();
+  const { mangas, comicTypes } = useCatalog();
   const params = useSearchParams();
   const router = useRouter();
   const [search, setSearch] = useState(params.get("q") || "");
@@ -46,11 +46,12 @@ function BrowseContent({
   const [statuses, setStatuses] = useState<string[]>(params.getAll("status"));
   const [sort, setSort] = useState(params.get("sort") || "updated");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const selectedGenres = params.getAll("genre");
-  const selectedStatuses = params.getAll("status");
+  const selectedGenres = useMemo(() => params.getAll("genre"), [params]);
+  const selectedStatuses = useMemo(() => params.getAll("status"), [params]);
   const query = params.get("q")?.trim().toLocaleLowerCase("vi") || "";
-  const availableGenres = [...new Set(mangas.flatMap((manga) => manga.genres))];
-  const results = mangas
+  const availableGenres = useMemo(() => [...new Set(mangas.flatMap((manga) => manga.genres))], [mangas]);
+  const selectedSort = params.get("sort");
+  const results = useMemo(() => mangas
     .filter(
       (manga) =>
         (!query ||
@@ -63,13 +64,13 @@ function BrowseContent({
         (!selectedComicType || manga.comicType === selectedComicType),
     )
     .sort((a, b) => {
-      const selected = params.get("sort");
+      const selected = selectedSort;
       if (selected === "rating")
         return b.rating - a.rating || b.views - a.views;
       if (selected === "views") return b.views - a.views;
       if (selected === "title") return a.title.localeCompare(b.title, "vi");
       return b.updatedAt.localeCompare(a.updatedAt);
-    });
+    }), [mangas, query, selectedGenres, selectedStatuses, selectedComicType, selectedSort]);
   const totalPages = Math.ceil(results.length / 12);
   const currentPage = Math.min(
     Math.max(1, Math.floor(Number(params.get("page"))) || 1),
@@ -349,7 +350,7 @@ function FilterFields({
   onStatus: (status: string) => void;
   onApply: () => void;
 }) {
-  const { comicTypes } = useApp();
+  const { comicTypes } = useCatalog();
   return (
     <form
       className="filter-fields"

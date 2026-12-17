@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ArrowUpRight, BookOpen, ChevronLeft, ChevronRight, Eye, ImagePlus, Pencil, Plus, RefreshCw, Search, Shapes, Star } from "lucide-react";
 import { dashboardStats } from "@/lib/dashboard";
 import { mangaHref, statusLabels, type MangaStatus } from "@/lib/types";
-import { useApp } from "./providers";
+import { useCatalog } from "./providers";
 import { CatalogBoundary, Cover, EmptyState, RelativeTime } from "./ui";
 import styles from "./dashboard.module.css";
 import { ComicTypeFilters } from "./comic-types";
@@ -15,7 +15,7 @@ const number = (value: number) => value.toLocaleString("vi-VN");
 const pageSize = 10;
 
 export function DashboardPage() {
-  const { mangas, loading, error, retry, comicTypes } = useApp();
+  const { mangas, loading, error, retry, comicTypes } = useCatalog();
   const [query, setQuery] = useState("");
   const [comicType, setComicType] = useState("");
   const [status, setStatus] = useState<MangaStatus | "all">("all");

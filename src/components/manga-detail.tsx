@@ -17,7 +17,7 @@ import {
 import { comicTypeLabels } from "@/lib/comic-types.mjs";
 import { chapterHref, compactNumber, statusLabels } from "@/lib/types";
 import type { Chapter } from "@/lib/types";
-import { useApp, useChapters } from "./providers";
+import { useCatalog, usePersonal, useToast, useChapters } from "./providers";
 import {
   CatalogBoundary,
   Cover,
@@ -30,7 +30,7 @@ import {
 type InitialChapters = { data: Chapter[]; error?: string };
 
 export function MangaDetail({ id, initialChapters }: { id: string; initialChapters?: InitialChapters }) {
-  const { mangas } = useApp();
+  const { mangas } = useCatalog();
   const manga = mangas.find((item) => item.id === id);
   return (
     <CatalogBoundary>
@@ -51,7 +51,9 @@ export function MangaDetail({ id, initialChapters }: { id: string; initialChapte
 }
 
 function DetailContent({ id, initialChapters }: { id: string; initialChapters?: InitialChapters }) {
-  const { mangas, personal, toggleFollow, toast, comicTypes } = useApp();
+  const { mangas, comicTypes } = useCatalog();
+  const { personal, toggleFollow } = usePersonal();
+  const toast = useToast();
   const { chapters, loading, error, retry } = useChapters(id, undefined, initialChapters);
   const [chapterQuery, setChapterQuery] = useState("");
   const [ascending, setAscending] = useState(false);

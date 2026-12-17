@@ -1,13 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { memo, useState } from "react";
 
-export function ReaderImage({
+export const ReaderImage = memo(function ReaderImage({
   src,
   page,
   title,
   eager = false,
+  initialRatio = 764 / 1200,
+  fetchPriority = "auto",
   onLoad,
   onDimensions,
 }: {
@@ -15,13 +17,15 @@ export function ReaderImage({
   page: number;
   title: string;
   eager?: boolean;
+  initialRatio?: number;
+  fetchPriority?: "high" | "low" | "auto";
   onLoad?: () => void;
   onDimensions?: (width: number, height: number) => void;
 }) {
   const [failed, setFailed] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [ratio, setRatio] = useState(764 / 1200);
+  const [ratio, setRatio] = useState(initialRatio);
   return (
     <div
       className={`mr-image ${loaded ? "is-loaded" : ""}`}
@@ -63,6 +67,7 @@ export function ReaderImage({
             sizes="100vw"
             loading={eager ? "eager" : "lazy"}
             decoding="async"
+            fetchPriority={fetchPriority}
             draggable={false}
             onLoad={(event) => {
               const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -82,4 +87,4 @@ export function ReaderImage({
       )}
     </div>
   );
-}
+});

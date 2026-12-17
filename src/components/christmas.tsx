@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties } from "react";
 import { Bell, CandyCane, Gift, Pause, Play, Snowflake, TreePine } from "lucide-react";
+import { useMotionActivity } from "./motion-activity";
 import styles from "./christmas.module.css";
 
 const greeting = "Chúc mừng Giáng sinh vui vẻ";
@@ -9,9 +10,10 @@ const christmasIcons = [TreePine, Gift, Bell, CandyCane];
 
 export function ChristmasGreeting() {
   const [paused, setPaused] = useState(false);
+  const { observe, active } = useMotionActivity();
 
   return (
-    <div className={styles.greeting}>
+    <div ref={observe} className={styles.greeting} data-motion-paused={!active || undefined}>
       <p className="sr-only">{greeting}</p>
       <div className={styles.marquee} aria-hidden="true">
         <div className={`${styles.track} ${paused ? styles.paused : ""}`}>
@@ -43,8 +45,9 @@ export function ChristmasGreeting() {
 }
 
 export function HomeSnow() {
+  const { observe, active } = useMotionActivity();
   return (
-    <div className={styles.snow} aria-hidden="true" data-home-snow>
+    <div ref={observe} className={styles.snow} data-motion-paused={!active || undefined} aria-hidden="true" data-home-snow>
       {Array.from({ length: 36 }, (_, index) => (
         <i
           key={index}

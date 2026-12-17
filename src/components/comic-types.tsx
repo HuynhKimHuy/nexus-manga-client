@@ -1,14 +1,15 @@
 "use client";
 
+import { useMemo } from "react";
 import { RefreshCw, Shapes } from "lucide-react";
 import { normalizeComicType } from "@/lib/comic-types.mjs";
 import { editableComicTypes, groupComicsByType } from "@/lib/comic-type-groups.mjs";
-import { useApp } from "./providers";
+import { useCatalog } from "./providers";
 import { MangaCard, SectionHeading } from "./ui";
 import styles from "./comic-types.module.css";
 
 export function ComicTypeField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const { comicTypes, comicTypesLoading, comicTypesError, retryComicTypes } = useApp();
+  const { comicTypes, comicTypesLoading, comicTypesError, retryComicTypes } = useCatalog();
   const options = editableComicTypes(comicTypes);
   return <div className={styles.typeField}>
     <label>Loại truyện<select name="comicType" required value={value} onChange={(event) => onChange(event.target.value)}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
@@ -19,7 +20,7 @@ export function ComicTypeField({ value, onChange }: { value: string; onChange: (
 }
 
 export function ComicTypeStatus() {
-  const { comicTypesLoading, comicTypesError, retryComicTypes } = useApp();
+  const { comicTypesLoading, comicTypesError, retryComicTypes } = useCatalog();
   if (comicTypesLoading) return <p className={styles.notice} role="status"><RefreshCw size={15} className="auth-spinner" />Đang tải phân loại truyện…</p>;
   if (comicTypesError) return <div className={styles.notice} role="alert"><span>Chưa thể tải phân loại truyện. {comicTypesError}</span><button type="button" onClick={retryComicTypes}><RefreshCw size={14} />Thử lại</button></div>;
   return null;
@@ -30,7 +31,7 @@ export function ComicTypeFilters({ records, selected, onChange }: {
   selected: string;
   onChange: (value: string) => void;
 }) {
-  const { comicTypes } = useApp();
+  const { comicTypes } = useCatalog();
   return <section className={styles.filters} aria-label="Lọc theo loại truyện">
     <div className={styles.filterLabel}><Shapes size={16} /><strong>Phân loại truyện</strong></div>
     <ComicTypeStatus />
@@ -42,8 +43,8 @@ export function ComicTypeFilters({ records, selected, onChange }: {
 }
 
 export function ComicTypeShelves() {
-  const { mangas, comicTypes } = useApp();
-  const groups = groupComicsByType(mangas, comicTypes);
+  const { mangas, comicTypes } = useCatalog();
+  const groups = useMemo(() => groupComicsByType(mangas, comicTypes), [mangas, comicTypes]);
   const visible = groups.filter((group) => group.mangas.length > 0);
   if (!visible.length) return null;
   return <div className={styles.shelves}>

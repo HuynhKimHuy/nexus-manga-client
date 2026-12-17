@@ -1,8 +1,9 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
@@ -23,12 +24,21 @@ import {
 } from "@/lib/types";
 import { pageProgress, resumePage } from "@/lib/reading-progress";
 import { pageArrow } from "@/lib/reader-settings";
-import { useApp, useChapters } from "./providers";
-import { BookReader } from "./book-reader";
-import { VerticalReader } from "./vertical-reader";
+import { useCatalog, usePersonal, useChapters } from "./providers";
 import { ReaderPreferences } from "./reader-preferences";
 import type { ReaderHandle } from "./reader-hooks";
 import "./reader.css";
+
+function ReaderLoading() {
+  return <div className="mr-mode-loading" role="status">Đang mở chế độ đọc…</div>;
+}
+
+const BookReader = dynamic(() => import("./book-reader").then((module) => module.BookReader), {
+  loading: ReaderLoading,
+});
+const VerticalReader = dynamic(() => import("./vertical-reader").then((module) => module.VerticalReader), {
+  loading: ReaderLoading,
+});
 
 export function ChapterReader({
   mangaId,
@@ -37,7 +47,7 @@ export function ChapterReader({
   mangaId: string;
   chapterId: string;
 }) {
-  const { mangas, loading, error, retry, ready } = useApp();
+  const { mangas, loading, error, retry, ready } = useCatalog();
   const data = useChapters(mangaId, chapterId);
   const manga = mangas.find((m) => m.id === mangaId);
   const chapter = data.chapters.find((c) => c.id === chapterId);
@@ -86,7 +96,7 @@ function ReaderSession({
   chapter: Chapter;
   chapters: Chapter[];
 }) {
-  const { personal, updatePersonal } = useApp();
+  const { personal, updatePersonal } = usePersonal();
   const settings = personal.settings;
   const router = useRouter();
   const root = useRef<HTMLDivElement>(null);
@@ -113,7 +123,7 @@ function ReaderSession({
   const hovering = useRef(false);
   const busyRef = useRef(false);
   const panelOpen = useRef(false);
-  const sorted = [...chapters].sort((a, b) => a.number - b.number);
+  const sorted = useMemo(() => [...chapters].sort((a, b) => a.number - b.number), [chapters]);
   const index = sorted.findIndex((c) => c.id === chapter.id);
   const previous = sorted[index - 1],
     next = sorted[index + 1];
@@ -230,7 +240,7 @@ function ReaderSession({
     reveal();
     settingsButton.current?.focus();
   }
-  function updateSettings(values: Partial<ReaderSettings>) {
+  const updateSettings = useCallback((values: Partial<ReaderSettings>) => {
     if (values.mode) progress.current.mode = values.mode;
     updatePersonal((state) => ({
       ...state,
@@ -239,7 +249,8 @@ function ReaderSession({
     busyRef.current = false;
     setBusy(false);
     reveal();
-  }
+  }, [updatePersonal, reveal]);
+  const fallbackToScroll = useCallback(() => updateSettings({ mode: "scroll" }), [updateSettings]);
   async function toggleFullscreen() {
     try {
       if (document.fullscreenElement === root.current)
@@ -496,7 +507,7 @@ function ReaderSession({
             initialPage={view.first}
             onPageChange={onPageChange}
             onBusyChange={onBusyChange}
-            onFallback={() => updateSettings({ mode: "scroll" })}
+            onFallback={fallbackToScroll}
           />
         ) : (
           <VerticalReader

@@ -129,7 +129,7 @@ test("expired sessions clear the cookie while connection failures allow a retry"
   assert.ok((await restoreSession()).error);
   assert.equal(values.get(cookieName), "expired-token");
   globalThis.fetch = async () => new Response(null, { status: 401 });
-  assert.deepEqual(await restoreSession(), { user: null });
+  assert.deepEqual(await restoreSession(), { user: null, status: 401 });
   assert.equal(values.has(cookieName), false);
 });
 
@@ -556,4 +556,111 @@ test("admin account directory rejects invalid filters and surfaces backend error
   }
   session("ADMIN", () => new Response(null, { status: 403 }));
   assert.match((await admin.loadAdminUsers()).error, /quyền quản trị/);
+});
+
+
+test("valid access credentials are verified by the backend without rotating refresh tokens", async () => {
+  values.set(cookieName, "refresh"); values.set("nexus-manga:access", token);
+  let lookups = 0;
+  globalThis.fetch = async (url, config) => {
+    assert.ok(url.endsWith(`/users/${adminUser.id}`));
+    assert.equal(config.headers.Authorization, `Bearer ${token}`);
+    lookups++;
+    return json(adminUser);
+  };
+  assert.deepEqual(await restoreSession(), { user: { id: adminUser.id, email: adminUser.email, role: "ADMIN" } });
+  await restoreSession();
+  assert.equal(lookups, 2);
+  assert.equal(values.get(cookieName), "refresh");
+});
+
+test("expired access credentials refresh once and verify the new token", async () => {
+  values.set(cookieName, "refresh"); values.set("nexus-manga:access", token);
+  const fresh = `header.${Buffer.from(JSON.stringify({ sub: adminUser.id, exp: 9999999999 })).toString("base64url")}.signature`;
+  const calls = [];
+  globalThis.fetch = async (url, config) => {
+    calls.push(url);
+    if (url.endsWith("/auth/refresh")) return json({ accessToken: fresh }, "rotated");
+    return config.headers.Authorization === `Bearer ${fresh}` ? json(adminUser) : new Response(null, { status: 401 });
+  };
+  assert.equal((await restoreSession()).user.id, adminUser.id);
+  assert.equal(calls.length, 3);
+  assert.equal(values.get("nexus-manga:access"), fresh);
+});
+
+test("backend outages do not consume refresh credentials or erase the session", async () => {
+  values.set(cookieName, "refresh"); values.set("nexus-manga:access", token);
+  globalThis.fetch = async (url) => {
+    assert.ok(!url.endsWith("/auth/refresh"));
+    return new Response(null, { status: 503 });
+  };
+  const result = await restoreSession();
+  assert.equal(result.status, 503);
+  assert.ok(result.error);
+  assert.equal(values.get(cookieName), "refresh");
+});
+
+test("an upload rejected with 401 refreshes and retries once with the same multipart body", async () => {
+  const fresh = `header.${Buffer.from(JSON.stringify({ sub: adminUser.id, exp: 9999999999 })).toString("base64url")}.signature`;
+  values.set(cookieName, "refresh"); values.set("nexus-manga:access", token);
+  let refreshes = 0, uploads = 0, firstBody;
+  globalThis.fetch = async (url, config) => {
+    if (url.endsWith("/auth/refresh")) { refreshes++; return json({ accessToken: fresh }, "rotated"); }
+    if (url.endsWith(`/users/${adminUser.id}`)) return json(adminUser);
+    uploads++;
+    if (uploads === 1) { firstBody = config.body; return new Response(null, { status: 401 }); }
+    assert.equal(config.headers.Authorization, `Bearer ${fresh}`);
+    assert.equal(config.body, firstBody);
+    return json({ id: chapterId });
+  };
+  const form = new FormData(); form.set("number", "1"); form.set("images", new File(["image"], "1.png", { type: "image/png" }));
+  assert.equal((await admin.saveAdminChapter(mangaId, null, form)).data.id, chapterId);
+  assert.equal(refreshes, 1); assert.equal(uploads, 2);
+});
+
+test("persistent 401 stops after one retry and reports status to the upload queue", async () => {
+  let uploads = 0;
+  session("ADMIN", () => { uploads++; return new Response(null, { status: 401 }); });
+  assert.equal((await admin.deleteAdminRecord("manga", mangaId)).status, 401);
+  assert.equal(uploads, 2);
+});
+
+test("session rejection reaches the queue as HTTP 401 before any upload", async () => {
+  values.set(cookieName, "expired");
+  globalThis.fetch = async (url) => {
+    assert.ok(url.endsWith("/auth/refresh"));
+    return new Response(null, { status: 401 });
+  };
+  const result = await admin.saveAdminChapter(mangaId, null, new FormData());
+  assert.equal(result.status, 401); assert.equal(result.uncertain, false);
+});
+
+test("diagnostic logs contain request context without credentials or server payloads", async () => {
+  const originalError = console.error;
+  const logs = [];
+  console.error = (...args) => logs.push(args);
+  try {
+    session("ADMIN", () => new Response(JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "secret-stack" }, requestId: "request-test" }), { status: 500 }));
+    await admin.deleteAdminRecord("manga", mangaId);
+    const output = JSON.stringify(logs);
+    assert.match(output, /request-test/); assert.match(output, /500/); assert.match(output, /DELETE/);
+    for (const secret of [token, "secret-stack", "Bearer", "refreshToken"]) assert.ok(!output.includes(secret));
+  } finally { console.error = originalError; }
+});
+
+
+test("parallel protected reads share one refresh after access expiry", async () => {
+  values.set(cookieName, "refresh"); values.set("nexus-manga:access", token);
+  const fresh = `header.${Buffer.from(JSON.stringify({ sub: adminUser.id, exp: 9999999999 })).toString("base64url")}.signature`;
+  let refreshes = 0;
+  globalThis.fetch = async (url, config) => {
+    if (url.endsWith("/auth/refresh")) { refreshes++; return json({ accessToken: fresh }, "rotated"); }
+    if (url.endsWith(`/users/${adminUser.id}`)) return json(adminUser);
+    if (config.headers.Authorization !== `Bearer ${fresh}`) return new Response(null, { status: 401 });
+    return json(url.endsWith("/profile") ? { userId: chapterId } : { id: chapterId });
+  };
+  const result = await admin.loadAdminUser(chapterId);
+  assert.equal(result.data.account.id, chapterId);
+  assert.equal(result.data.profileUnavailable, false);
+  assert.equal(refreshes, 1);
 });

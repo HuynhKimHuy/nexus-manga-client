@@ -134,3 +134,7 @@
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .shell :global(.manga-card:hover .cover) { box-shadow: 0 10px 24px #0284c72b; }
 }
+
+/* Preserve each animation's position while the page or decoration is hidden. */
+.greeting[data-motion-paused] .track,
+.snow[data-motion-paused] i { animation-play-state: paused; }

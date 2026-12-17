@@ -506,3 +506,30 @@ npm run dev
 
 Mở URL frontend được in trong terminal, chọn truyện và chương từ dữ liệu backend.
 Các fixture và ảnh demo cũ chỉ còn phục vụ bài kiểm tra, không được ứng dụng import.
+
+## Kiểm tra reader trên trình duyệt
+
+Sau khi cài dependencies, cài Chromium một lần và chạy bộ kiểm tra trên bản production:
+
+```bash
+npx playwright install chromium
+npm run build
+npm run test:browser
+```
+
+Bộ test tự mở frontend ở `127.0.0.1:3113` và API giả lập ở `127.0.0.1:3114`,
+dùng 120 truyện và một chương 301 trang có ảnh đầu chương khác tỷ lệ. Không cần
+backend thật hay tài khoản đăng nhập. Có thể đổi cổng bằng `NEXUS_BROWSER_PORT`
+và `NEXUS_FIXTURE_PORT`; dùng Chromium có sẵn bằng `PLAYWRIGHT_CHROMIUM_EXECUTABLE`.
+Không chạy build lại trong lúc bộ test đang dùng thư mục `.next`.
+
+Các ca kiểm tra bao gồm chạm/vuốt lật trên mobile, RTL/LTR, reduced motion,
+xoay màn hình, nhảy trang, đổi giữa sách và cuộn, khôi phục tiến độ, tải lại ảnh lỗi,
+fallback khi không tải được engine, lưu theo dõi truyện và lỗi hydration.
+Hiệu ứng trang trí dừng khi tab ẩn và banner ngừng tự chuyển khi ngoài màn hình.
+
+Khi đo hiệu năng, dùng cùng bản production, thiết bị, dữ liệu và điều kiện mạng
+trước/sau; tách lượt tải mới khỏi lượt có cache. Ghi nhận LCP, layout shift,
+long task, JavaScript tải xuống và khung hình rơi khi đọc. Dữ liệu SVG giả lập
+phục vụ kiểm tra hành vi; cần đo thêm trên ảnh truyện thật và điện thoại thật
+để kết luận về bộ nhớ, tốc độ giải mã ảnh hoặc FPS.
