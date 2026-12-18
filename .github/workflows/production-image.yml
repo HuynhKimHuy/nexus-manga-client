@@ -48,28 +48,8 @@ jobs:
             --tag "$IMAGE:sha-$GITHUB_SHA" \
             --tag "$IMAGE:production" .
 
-      - name: Check container health
-        run: |
-          docker run --detach --name production-smoke "$IMAGE:sha-$GITHUB_SHA"
-          for attempt in {1..30}; do
-            status=$(docker inspect --format '{{.State.Health.Status}}' production-smoke)
-            if [ "$status" = healthy ]; then
-              exit 0
-            fi
-            if [ "$status" = unhealthy ]; then
-              break
-            fi
-            sleep 3
-          done
-          docker logs production-smoke
-          exit 1
-
-      - name: Remove test container
-        if: always()
-        run: |
-          if docker container inspect production-smoke >/dev/null 2>&1; then
-            docker rm --force production-smoke
-          fi
+      - name: Check container health with isolated session store
+        run: bash scripts/image-smoke.sh "$IMAGE:sha-$GITHUB_SHA"
 
       - name: Log in to GHCR
         uses: docker/login-action@v4

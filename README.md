@@ -129,8 +129,13 @@ vào cả hai lệnh trên. Chưa có cấu hình tự động triển khai lên
 ### Cấu trúc image
 
 Image dùng Node 24, build nhiều giai đoạn và Next.js `standalone`. Container
-chạy bằng user `node`, phục vụ cổng 3000 và có healthcheck qua `/favicon.ico`.
-Healthcheck chỉ kiểm tra frontend đang phục vụ HTTP, không kiểm tra backend.
+chạy bằng user `node`, phục vụ cổng 3000 và có healthcheck qua `/api/session-health`.
+Healthcheck kiểm tra cấu hình encryption key và quyền đọc Session Store; không gọi backend.
+Cần provision và migrate Session Store theo [hướng dẫn session](docs/server-side-sessions.md)
+trước khi khởi động container.
+
+CI chạy `bash scripts/image-smoke.sh IMAGE` với PostgreSQL tạm, migration thật và
+tài khoản runtime giới hạn quyền. Script tự dọn container, volume và network sau khi kiểm tra.
 Các file `.env` và dependency trên máy không được đưa vào build context.
 
 ### Backend chạy bằng Docker Compose production
