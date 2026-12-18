@@ -1,0 +1,11 @@
+# Run only after provisioning a dedicated database and runtime role on the existing PostgreSQL server.
+# Layer with compose.yaml and compose.backend.yaml. Web never receives the owner credential.
+services:
+  session-migrate:
+    image: ${NEXUS_IMAGE:-nexus-manga-client:production}
+    profiles: [migration]
+    restart: "no"
+    environment:
+      NEXUS_SESSION_MIGRATION_URL: ${NEXUS_SESSION_MIGRATION_URL:?Set owner URL for dedicated session database}
+    command: [node, scripts/session-migrate.mjs, up]
+    networks: [backend]

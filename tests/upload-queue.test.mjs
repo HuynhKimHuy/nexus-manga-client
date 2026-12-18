@@ -49,13 +49,13 @@ test("an uncertain upload stops the queue and is not automatically retried", asy
   assert.equal(retry.entries["1"].state, "uncertain");
 });
 
-test("verification preserves uncertainty while offline and permits retry only after checking the server", async () => {
+test("verification preserves uncertainty while offline and keeps absent uncertain uploads blocked until their outcome is known", async () => {
   const entries = { "1": { state: "uncertain", message: "Timeout", requestId: "request-1" } };
   const offline = await reconcileUploads(entries, async () => ({ error: "Offline" }));
   assert.equal(offline.entries["1"].state, "uncertain");
   assert.equal(offline.error, "Offline");
   const absent = await reconcileUploads(entries, async () => ({ data: [] }));
-  assert.equal(absent.entries["1"].state, "failed");
+  assert.equal(absent.entries["1"].state, "uncertain");
   assert.equal(absent.entries["1"].requestId, "request-1");
   const saved = await reconcileUploads(entries, async () => ({ data: [chapter(1)] }));
   assert.equal(saved.entries["1"].state, "exists");

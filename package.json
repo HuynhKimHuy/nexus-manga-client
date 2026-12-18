@@ -12,19 +12,28 @@
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-isolation=none tests/*.test.mjs",
-    "test:browser": "node --test tests/browser/*.test.mjs"
+    "test:browser": "node --test tests/browser/*.test.mjs",
+    "session:migrate": "node scripts/session-migrate.mjs up",
+    "session:rollback": "node scripts/session-migrate.mjs down",
+    "session:health": "node scripts/session-health.mjs",
+    "test:session": "node --conditions=react-server --test tests/session/*.test.mjs",
+    "test:session:backend": "node --conditions=react-server --test tests/session/backend.e2e.mjs",
+    "test:e2e:full": "node --test tests/browser/full-stack.e2e.mjs"
   },
   "dependencies": {
     "@openpageflip/core": "0.7.0",
     "lucide-react": "1.77.0",
     "motion": "15.0.2",
     "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react-dom": "19.3.0",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",

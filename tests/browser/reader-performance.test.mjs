@@ -105,6 +105,7 @@ test('mobile keeps animated touch flips, bounded images, jump and resume across 
     await page.locator('.mr-book-stage.is-ready').waitFor();
     await pageNumber(page, 250);
     await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForFunction(() => document.querySelectorAll(".mr-sheet-content:not([inert])").length === 2);
     await pageNumber(page, 250);
     await page.setViewportSize({ width: 390, height: 844 });
     await pageNumber(page, 250);

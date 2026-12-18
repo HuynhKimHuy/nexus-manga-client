@@ -125,10 +125,12 @@ export const BookReader = memo(function BookReader({
         engine.current = book;
         const sync = () => {
           if (cancelled || !book) return;
-          const range = visibleBookPages(book.page + 1, pages.length, double);
-          pageRef.current = range.first;
+          const range = visibleBookPages(book.page + 1, pages.length, book.orientation === "landscape");
+          const requested = pageRef.current;
+          const readingPage = requested >= range.first && requested <= range.last ? requested : range.first;
+          pageRef.current = readingPage;
           setView({ ...range, ready: true, failed: false });
-          report(range.first, range.last);
+          report(readingPage, range.last);
           busy(false);
         };
         book.on("init", sync);
@@ -178,7 +180,8 @@ export const BookReader = memo(function BookReader({
       if (!book || book.state === "flipping" || book.state === "user_fold")
         return;
       // Arbitrary jumps are instant: no need to decode all intervening spreads.
-      book.turnTo(Math.max(0, Math.min(pages.length - 1, page - 1)));
+      pageRef.current = Math.max(1, Math.min(pages.length, page));
+      book.turnTo(pageRef.current - 1);
     },
   }));
 

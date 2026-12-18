@@ -9,6 +9,7 @@ import { chapterHref } from "@/lib/types";
 import { FolderImporter, type UploadProgress } from "./folder-importer";
 import { UploadNotice, type UploadNoticeState } from "./upload-notice";
 import { useAdminData } from "./use-admin-data";
+import { useAuth } from "./auth-provider";
 import styles from "./admin.module.css";
 
 const message = (error: unknown) => error instanceof Error ? error.message : "Không thể hoàn tất yêu cầu. Vui lòng thử lại.";
@@ -37,6 +38,8 @@ export function ChapterManager({ manga, onChanged, onImportBusyChange, onProgres
 }
 
 function ChapterEditor({ mangaId, record, onSaved, onCancel, onBusyChange }: { mangaId: string; record?: AdminChapter; onSaved: () => void; onCancel: () => void; onBusyChange: (busy: boolean) => void }) {
+  const { user } = useAuth();
+  const owner = useRef(user?.id);
   const [busy, setBusy] = useState(false);
   const [files, setFiles] = useState<string[]>([]);
   const [notice, setNotice] = useState<UploadNoticeState | null>(null);
@@ -59,7 +62,7 @@ function ChapterEditor({ mangaId, record, onSaved, onCancel, onBusyChange }: { m
     pendingFields.current = { title: String(form.get("title") ?? "").trim(), status: String(form.get("status") ?? "") };
     submitting.current = true; setBusy(true); onBusyChange(true); setNotice({ state: "uploading", message: record ? "Đang lưu chương. Bạn có thể thu gọn cửa sổ trong lúc chờ…" : `Đang gửi ${files.length} ảnh và chờ máy chủ xử lý chương ${pendingNumber.current}…` });
     try {
-      const result = await saveAdminChapter(mangaId, record?.id ?? null, form);
+      const result = await saveAdminChapter(mangaId, record?.id ?? null, form, owner.current);
       if (result.error) setNotice({ state: result.uncertain ? "uncertain" : "failed", message: result.error, failure: result });
       else if (result.data) {
         setSaved(result.data); setNotice({ state: "success", message: record ? `Đã lưu chương ${result.data.number}.` : `Đã tải ${files.length} ảnh cho chương ${result.data.number}. ${result.data.status === "published" ? "Chương đã được xuất bản." : "Chương đang ở bản nháp."}` }); onSaved();
@@ -81,7 +84,7 @@ function ChapterEditor({ mangaId, record, onSaved, onCancel, onBusyChange }: { m
         if ((chapter.title ?? "") === title && chapter.status === status && Number(chapter.number) === Number(pendingNumber.current)) {
           setSaved(chapter); setNotice({ state: "success", message: "Đã xác nhận thay đổi chương trên máy chủ." }); onSaved();
         } else setNotice({ state: "failed", message: "Máy chủ chưa có những thay đổi này. Bạn có thể thử lưu lại." });
-      } else setNotice({ state: "failed", message: "Kiểm tra chưa thấy chương trên máy chủ. Bạn có thể thử tải lại." });
+      } else setNotice({ state: "uncertain", message: "Chưa thấy chương trên máy chủ; yêu cầu trước có thể vẫn đang xử lý. Tiếp tục kiểm tra kết quả trước khi gửi lại." });
     } catch { setNotice({ state: "uncertain", message: "Chưa kết nối được máy chủ để xác nhận. Hãy kiểm tra lại trước khi tải lại." }); }
     finally { submitting.current = false; setBusy(false); onBusyChange(false); }
   }
@@ -106,6 +109,8 @@ function ChapterEditor({ mangaId, record, onSaved, onCancel, onBusyChange }: { m
 }
 
 function PageManager({ mangaId, chapter, onBack, onBusyChange }: { mangaId: string; chapter: AdminChapter; onBack: () => void; onBusyChange: (busy: boolean) => void }) {
+  const { user } = useAuth();
+  const owner = useRef(user?.id);
   const loader = useCallback(() => loadAdminPages(mangaId, chapter.id), [mangaId, chapter.id]);
   const { data: records, loading, error, setError, reload } = useAdminData<AdminPage[]>(loader, []);
   const pages = [...records].sort((a, b) => a.pageNumber - b.pageNumber);
@@ -113,12 +118,12 @@ function PageManager({ mangaId, chapter, onBack, onBusyChange }: { mangaId: stri
   const [uploadNotice, setUploadNotice] = useState<UploadNoticeState | null>(null);
   const nextPage = pages.length ? Math.max(...pages.map((page) => page.pageNumber)) + 1 : 1;
   async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (busy) return;
+    event.preventDefault(); if (busy || uploadNotice?.state === "uncertain") return;
     const form = new FormData(event.currentTarget);
     const count = form.getAll("images").filter((file) => typeof file !== "string" && file.size > 0).length;
     setBusy(true); onBusyChange(true); setError(""); setUploadNotice({ state: "uploading", message: `Đang tải ${count} ảnh trang truyện. Bạn có thể thu gọn cửa sổ trong lúc chờ…` });
     try {
-      const result: AdminResult<AdminPage[]> = await uploadAdminPages(mangaId, chapter.id, form);
+      const result: AdminResult<AdminPage[]> = await uploadAdminPages(mangaId, chapter.id, form, owner.current);
       if (result.error) setUploadNotice({ state: result.uncertain ? "uncertain" : "failed", message: result.error, failure: result });
       else { setUploadNotice({ state: "success", message: `Đã cập nhật ${result.data?.length ?? count} trang ảnh của chương ${chapter.number}.` }); await reload(); }
     } catch (error) { setUploadNotice({ state: "uncertain", message: `${message(error)} Hãy tải lại danh sách trang để kiểm tra kết quả.` }); }
@@ -126,6 +131,6 @@ function PageManager({ mangaId, chapter, onBack, onBusyChange }: { mangaId: stri
   }
   return <div className={styles.form}><button className="text-link" disabled={busy} onClick={onBack}>← Danh sách chương</button><h3>Ảnh · Chương {chapter.number}</h3><Alert error={error} /><UploadNotice notice={uploadNotice} />
     {loading ? <p role="status">Đang tải danh sách ảnh…</p> : <><p>{pages.length} trang hiện có.</p><ol className={styles.pageList}>{pages.map((page) => <li key={`${page.pageNumber}:${page.url}`}><a href={page.url} target="_blank" rel="noopener noreferrer">Xem ảnh trang {page.pageNumber} ↗</a></li>)}</ol></>}
-    <form className={styles.upload} onSubmit={upload}><fieldset className={styles.formFields} disabled={busy || loading}><h3>Tải thêm hoặc thay ảnh</h3><label>Trang bắt đầu<input key={nextPage} name="startPage" type="number" min={1} max={2147483647} required defaultValue={nextPage} /></label><label>Ảnh trang<input name="images" type="file" required multiple accept="image/jpeg,image/png,image/webp" /></label><label className={styles.check}><input type="checkbox" required />Tôi hiểu các ảnh trùng số trang sẽ bị thay thế.</label><p className={styles.help}>Ảnh xếp theo tên tệp, tối đa 15 MiB/ảnh, 100 ảnh và tổng 80 MiB/lần tải. Số trang đang có sẽ bị ghi đè; API chưa hỗ trợ xóa riêng từng trang.</p><Submit busy={busy} label="Tải ảnh trang" /></fieldset></form>
+    <form className={styles.upload} onSubmit={upload}><fieldset className={styles.formFields} disabled={busy || loading || uploadNotice?.state === "uncertain"}><h3>Tải thêm hoặc thay ảnh</h3><label>Trang bắt đầu<input key={nextPage} name="startPage" type="number" min={1} max={2147483647} required defaultValue={nextPage} /></label><label>Ảnh trang<input name="images" type="file" required multiple accept="image/jpeg,image/png,image/webp" /></label><label className={styles.check}><input type="checkbox" required />Tôi hiểu các ảnh trùng số trang sẽ bị thay thế.</label><p className={styles.help}>Ảnh xếp theo tên tệp, tối đa 15 MiB/ảnh, 100 ảnh và tổng 80 MiB/lần tải. Số trang đang có sẽ bị ghi đè; API chưa hỗ trợ xóa riêng từng trang.</p><Submit busy={busy} label="Tải ảnh trang" /></fieldset></form>
   </div>;
 }
