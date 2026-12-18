@@ -32,7 +32,7 @@ export function UploadWorkspaceProvider({ children }: { children: React.ReactNod
   return <WorkspaceContext.Provider value={{ open, revision }}>
     {children}
     <aside className={styles.workspace} aria-label="Cửa sổ cập nhật truyện">
-      {tasks.filter((task) => task.owner === user?.id).map(({ manga, owner }) => <UploadWindow key={`${owner}:${manga.id}`} manga={manga} expanded={expanded === manga.id}
+      {tasks.map(({ manga, owner }) => <UploadWindow key={`${owner}:${manga.id}`} manga={manga} hidden={owner !== user?.id} expanded={expanded === manga.id}
         onToggle={() => setExpanded((current) => current === manga.id ? null : manga.id)}
         onClose={() => setTasks((current) => current.filter((task) => task.manga.id !== manga.id || task.owner !== owner))}
         onChanged={() => { retry(); setRevision((current) => current + 1); }} />)}
@@ -40,8 +40,8 @@ export function UploadWorkspaceProvider({ children }: { children: React.ReactNod
   </WorkspaceContext.Provider>;
 }
 
-function UploadWindow({ manga, expanded, onToggle, onClose, onChanged }: {
-  manga: AdminManga; expanded: boolean; onToggle: () => void; onClose: () => void; onChanged: () => void;
+function UploadWindow({ manga, hidden, expanded, onToggle, onClose, onChanged }: {
+  manga: AdminManga; hidden: boolean; expanded: boolean; onToggle: () => void; onClose: () => void; onChanged: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<UploadProgress>({ processed: 0, total: 0, issues: 0 });
@@ -60,7 +60,7 @@ function UploadWindow({ manga, expanded, onToggle, onClose, onChanged }: {
     : progress.total && progress.processed === progress.total ? "Đã xử lý xong"
     : hasRun ? "Đã xử lý · mở để xem kết quả" : "Quản lý chương";
   const Icon = busy ? LoaderCircle : progress.issues ? AlertCircle : complete ? CheckCircle2 : Upload;
-  return <section className={`${styles.window} ${expanded ? styles.expanded : ""}`} aria-label={`Cập nhật ${manga.title}`}>
+  return <section hidden={hidden} style={hidden ? { display: "none" } : undefined} className={`${styles.window} ${expanded ? styles.expanded : ""}`} aria-label={`Cập nhật ${manga.title}`}>
     <div className={styles.header}>
       <button ref={heading} type="button" className={styles.toggle} onClick={onToggle} aria-expanded={expanded} aria-controls={`upload-body-${manga.id}`}>
         <Icon size={19} className={busy ? "auth-spinner" : undefined} />

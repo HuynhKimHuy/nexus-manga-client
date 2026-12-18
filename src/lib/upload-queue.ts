@@ -65,7 +65,7 @@ export async function runUploadQueue<T extends ChapterSource>({ chapters, entrie
       }
     }
     update({ ...next });
-    if (next[chapter.number].state === "uncertain" || [401, 403, 429].includes(httpStatus ?? 0)) break;
+    if (next[chapter.number].state === "uncertain" || [401, 403, 429, 503].includes(httpStatus ?? 0)) break;
   }
   return { entries: next, stopped: shouldStop() };
 }
@@ -77,7 +77,7 @@ export async function reconcileUploads(entries: UploadEntries, loadExisting: () 
   for (const [number, entry] of Object.entries(next)) {
     if (entry.state !== "uncertain") continue;
     const saved = existing.data.find((chapter) => String(Number(chapter.number)) === number);
-    next[number] = saved ? found(saved) : { ...entry, state: "failed", message: `${entry.message || "Chưa xác nhận kết quả."} Kiểm tra lại chưa thấy chương trên máy chủ. Có thể thử tải lại; chương trùng sẽ được bỏ qua.` };
+    next[number] = saved ? found(saved) : { ...entry, message: "Chưa thấy chương trên máy chủ; yêu cầu trước có thể vẫn đang xử lý. Giữ trạng thái cần xác nhận để tránh tải trùng." };
   }
   return { entries: next };
 }

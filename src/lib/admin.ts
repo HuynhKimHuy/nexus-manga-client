@@ -1,9 +1,9 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { isComicType } from "./comic-types.mjs";
-import { apiBase } from "./api-base.mjs";
-import { restoreSession } from "./auth";
+import { assertSameOrigin, currentSessionId, sessions } from "./session/request-session.ts";
+import { authenticatedFetch, authenticatedUser, type AuthenticatedRequest } from "./session/authenticated-fetch.ts";
+import { SessionError } from "./session/token.service.ts";
 import type { AdminChapter, AdminGenre, AdminManga, AdminPage, AdminResult, AdminUser, AdminUserDetail, AdminUserDirectory, AdminUserProfile } from "./admin-types";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -12,16 +12,12 @@ function id(value: string) {
   return value;
 }
 
-async function credentials(forceRefresh = false) {
-  // Verify the current access credential with the backend before trusting role.
-  // A decoded browser JWT alone is never proof of the current account or role.
-  const session = await restoreSession(forceRefresh);
-  if (session.error) throw new AdminApiError(session.error, session.status ?? 503);
-  if (!session.user) throw new AdminApiError("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.", session.status ?? 401);
-  if (session.user.role?.toUpperCase() !== "ADMIN") throw new AdminApiError("Chỉ quản trị viên được thực hiện thao tác này.", 403);
-  const token = (await cookies()).get("nexus-manga:access")?.value;
-  if (!token) throw new Error("Phiên đăng nhập không hợp lệ.");
-  return token;
+async function credentials(): Promise<AuthenticatedRequest> {
+  await assertSameOrigin();
+  const session = { id: await currentSessionId(), service: sessions() };
+  const user = await authenticatedUser(session);
+  if (user.role.toUpperCase() !== "ADMIN") throw new AdminApiError("Chỉ quản trị viên được thực hiện thao tác này.", 403);
+  return session;
 }
 
 class AdminApiError extends Error {
@@ -34,31 +30,25 @@ class AdminApiError extends Error {
   }
 }
 
-type AdminCredential = { token: string; refreshing?: Promise<string> };
+type AdminCredential = AuthenticatedRequest;
 
-async function request<T>(credential: AdminCredential, path: string, method = "GET", body?: object | FormData, withMeta = false, retried = false): Promise<T> {
-  const token = credential.token;
+function assertUploadOwner(credential: AdminCredential, expectedUserId?: string) {
+  if (expectedUserId !== undefined && id(expectedUserId) !== credential.credential?.row.user_id) throw new AdminApiError("Tài khoản đã thay đổi. Hãy đăng nhập lại tài khoản đã mở lượt upload.", 401, "UPLOAD_ACCOUNT_CHANGED");
+}
+
+async function request<T>(credential: AdminCredential, path: string, method = "GET", body?: object | FormData, withMeta = false): Promise<T> {
   const multipart = body instanceof FormData;
   const started = Date.now();
   let response: Response;
   try {
-    response = await fetch(`${apiBase()}${path}`, {
-      method, headers: { Authorization: `Bearer ${token}`, ...(!multipart && body ? { "Content-Type": "application/json" } : {}) },
+    response = await authenticatedFetch(credential, path, {
+      method, headers: { ...(!multipart && body ? { "Content-Type": "application/json" } : {}) },
       ...(body ? { body: multipart ? body : JSON.stringify(body) } : {}),
       cache: "no-store", signal: AbortSignal.timeout(multipart ? 180_000 : 15_000),
     });
   } catch (error) {
     console.error("[admin-api] request failed", { method, path: path.split("?")[0], durationMs: Date.now() - started, reason: error instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(error.name) ? error.name : "NetworkError" });
     throw error;
-  }
-  if (response.status === 401 && !retried) {
-    console.warn("[admin-api] refreshing rejected credential", { method, path: path.split("?")[0], status: 401 });
-    // Retry only an explicit authentication rejection, never an ambiguous POST.
-    if (credential.token === token) {
-      credential.refreshing ??= credentials(true).then((fresh) => { credential.token = fresh; return fresh; });
-      await credential.refreshing;
-    }
-    return request<T>(credential, path, method, body, withMeta, true);
   }
   if (!response.ok) {
     const messages: Record<number, string> = {
@@ -91,8 +81,9 @@ async function request<T>(credential: AdminCredential, path: string, method = "G
 }
 
 async function result<T>(work: (token: AdminCredential) => Promise<T>): Promise<AdminResult<T>> {
-  try { return { data: await work({ token: await credentials() }) }; }
+  try { return { data: await work(await credentials()) }; }
   catch (error) {
+    if (error instanceof SessionError) return { error: error.message, status: error.status };
     if (error instanceof AdminApiError) return { error: error.message, status: error.status, ...(error.code ? { code: error.code } : {}), ...(error.requestId ? { requestId: error.requestId } : {}), uncertain: error.uncertain };
     const timedOut = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
     const uncertain = timedOut || error instanceof TypeError || error instanceof SyntaxError;
@@ -230,8 +221,9 @@ export async function loadAdminChapters(mangaId: string): Promise<AdminResult<Ad
   });
 }
 
-export async function saveAdminChapter(mangaId: string, chapterId: string | null, form: FormData): Promise<AdminResult<AdminChapter>> {
+export async function saveAdminChapter(mangaId: string, chapterId: string | null, form: FormData, expectedUserId?: string): Promise<AdminResult<AdminChapter>> {
   return result(async (token) => {
+    assertUploadOwner(token, expectedUserId);
     const number = text(form, "number", 9, true);
     if (!/^\d{1,6}(\.\d{1,2})?$/.test(number) || Number(number) <= 0) throw new Error("Số chương phải lớn hơn 0, tối đa 6 chữ số và 2 số thập phân.");
     const title = text(form, "title", 255);
@@ -257,8 +249,9 @@ export async function loadAdminPages(mangaId: string, chapterId: string): Promis
   return result((token) => request(token, `/mangas/${id(mangaId)}/chapters/${id(chapterId)}/pages`));
 }
 
-export async function uploadAdminPages(mangaId: string, chapterId: string, form: FormData): Promise<AdminResult<AdminPage[]>> {
+export async function uploadAdminPages(mangaId: string, chapterId: string, form: FormData, expectedUserId?: string): Promise<AdminResult<AdminPage[]>> {
   return result((token) => {
+    assertUploadOwner(token, expectedUserId);
     const startPage = Number(text(form, "startPage", 10, true));
     if (!Number.isSafeInteger(startPage) || startPage < 1 || startPage > 2147483647) throw new Error("Số trang bắt đầu không hợp lệ.");
     const payload = new FormData(); payload.set("startPage", String(startPage));

@@ -7,6 +7,7 @@ import { loadAdminChapters, saveAdminChapter } from "@/lib/admin";
 import { imageType, scanFolder } from "@/lib/folder-import";
 import { reconcileUploads, runUploadQueue, uploadCounts, type UploadEntries, type UploadState } from "@/lib/upload-queue";
 import { chapterHref } from "@/lib/types";
+import { useAuth } from "./auth-provider";
 import styles from "./admin.module.css";
 
 const labels: Record<UploadState, string> = { ready: "Chờ tải", uploading: "Đang tải", success: "Thành công", exists: "Đã tồn tại", failed: "Thất bại", uncertain: "Cần xác nhận" };
@@ -17,6 +18,12 @@ export type UploadProgress = { processed: number; total: number; active?: string
 export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onProgress }: {
   mangaId: string; onBack: () => void; onChanged: () => void; onBusyChange: (busy: boolean) => void; onProgress: (progress: UploadProgress) => void;
 }) {
+  const { user, loading, sessionError, retry } = useAuth();
+  const [owner] = useState(user?.id);
+  const currentUser = useRef(user?.id);
+  useEffect(() => {
+    currentUser.current = sessionError ? undefined : user?.id;
+  }, [user?.id, sessionError]);
   const input = useRef<HTMLInputElement>(null);
   const stop = useRef(false);
   const running = useRef(false);
@@ -37,13 +44,13 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onPro
   }, [busy]);
 
   async function run() {
-    if (!scan || scan.problems.length || running.current) return;
+    if (!scan || scan.problems.length || running.current || loading || sessionError || user?.id !== owner) return;
     running.current = true; stop.current = false; setBusy(true); onBusyChange(true); setError(""); setSummary("Đang kiểm tra chương đã có trước khi tải…");
     try {
       const result = await runUploadQueue({
         chapters: scan.chapters, entries,
         loadExisting: () => loadAdminChapters(mangaId),
-        shouldStop: () => stop.current,
+        shouldStop: () => stop.current || currentUser.current !== owner,
         update: (next) => { if (mounted.current) setEntries(next); },
         upload: async (chapter) => {
           const payload = new FormData(); payload.set("number", chapter.number); payload.set("title", chapter.title.trim());
@@ -53,7 +60,7 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onPro
             const extension = type === "image/jpeg" ? "jpg" : type === "image/png" ? "png" : "webp";
             payload.append("images", new Blob([file], { type }), `${String(index + 1).padStart(6, "0")}.${extension}`);
           });
-          return saveAdminChapter(mangaId, null, payload);
+          return saveAdminChapter(mangaId, null, payload, owner);
         },
       });
       if (!mounted.current) return;
@@ -77,7 +84,7 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onPro
       if (!mounted.current) return;
       setEntries(result.entries);
       if (result.error) setError(result.error);
-      else { setSummary("Đã kiểm tra kết quả trên máy chủ. Những chương chưa có có thể thử tải lại."); onChanged(); }
+      else { setSummary("Đã kiểm tra kết quả trên máy chủ. Chương chưa rõ kết quả vẫn được giữ để tránh tải trùng."); onChanged(); }
     } catch { if (mounted.current) setError("Chưa kết nối được máy chủ để xác nhận. Kết quả cũ vẫn được giữ lại."); }
     finally { running.current = false; if (mounted.current) { setBusy(false); onBusyChange(false); } }
   }
@@ -100,7 +107,7 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onPro
     onProgress({ processed, total: chapters.length, active: active?.number, issues: counts.failed + counts.uncertain });
   }, [onProgress, processed, chapters.length, active?.number, counts.failed, counts.uncertain]);
   const hasResults = Object.keys(entries).length > 0;
-  const canRun = chapters.length > 0 && !scan?.problems.length && (counts.ready > 0 || counts.failed > 0);
+  const canRun = !loading && !sessionError && user?.id === owner && chapters.length > 0 && !scan?.problems.length && (counts.ready > 0 || counts.failed > 0);
 
   return <div className={styles.form}>
     <button className="text-link" disabled={busy} onClick={onBack}>← Danh sách chương</button>
@@ -141,6 +148,7 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onPro
       })}</ol>
       <div className={styles.actions}><button className="button primary" disabled={busy || !canRun} onClick={() => { void run(); }}><Upload size={16} />{busy ? "Đang xử lý…" : hasResults ? "Tải tiếp / thử lại chương lỗi" : "Upload và xuất bản"}</button>{counts.uncertain > 0 && <button className="button secondary" disabled={busy} onClick={() => { void verify(); }}><RefreshCw size={15} />Kiểm tra kết quả trên máy chủ</button>}{busy && <button className="button secondary" onClick={() => { stop.current = true; setSummary("Đang chờ chương hiện tại hoàn tất để dừng…"); }}>Dừng sau chương này</button>}</div>
     </>}
+    {Object.values(entries).some((entry) => entry.status === 401) && <p className={styles.error} role="alert">Phiên đăng nhập đã hết hạn. <Link href="/profile" onClick={retry}>Đăng nhập lại</Link>, sau đó mở cửa sổ này để tiếp tục. Tiến độ được giữ trong tab hiện tại.</p>}
     {error && <p className={styles.error} role="alert">{error}</p>}
     <p className={styles.help} role="status" aria-live="polite">{summary}</p>
   </div>;
