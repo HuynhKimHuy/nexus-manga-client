@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BookOpen, ImagePlus, Pencil, Plus, RefreshCw, Search, Tags, Trash2 } from "lucide-react";
-import { deleteAdminRecord, loadAdminCatalog, saveAdminGenre, saveAdminManga, saveAdminComicType, uploadAdminCover } from "@/lib/admin";
+import { deleteAdminRecord, loadAdminCatalog, saveAdminGenre, saveAdminManga, saveAdminComicType, saveAdminCoverUrl } from "@/lib/admin";
+import { uploadAdminCover } from "@/lib/admin-upload";
+import { useAuth } from "./auth-provider";
 import type { AdminGenre, AdminManga } from "@/lib/admin-types";
 import { mangaHref, statusLabels } from "@/lib/types";
 import { useCatalog, useToast } from "./providers";
@@ -97,6 +99,8 @@ function CoverEditor({ record, onUpdated, onBusyChange, disabled = false }: {
   onBusyChange?: (busy: boolean) => void;
   disabled?: boolean;
 }) {
+  const { user } = useAuth();
+  const owner = useRef(user?.id);
   const [mode, setMode] = useState<"file" | "url">("file");
   const [current, setCurrent] = useState(record.coverImage ?? "");
   const [url, setUrl] = useState(record.coverImage ?? "");
@@ -114,7 +118,7 @@ function CoverEditor({ record, onUpdated, onBusyChange, disabled = false }: {
     const form = new FormData(event.currentTarget);
     setBusy(true); onBusyChange?.(true); setError(""); setSuccess("");
     try {
-      const result = await uploadAdminCover(record.id, form);
+      const result = mode === "url" ? await saveAdminCoverUrl(record.id, String(form.get("coverUrl") ?? "")) : await uploadAdminCover(record.id, form, owner.current);
       if (result.error) setError(result.error);
       else if (result.data) {
         const next = result.data.coverImage ?? "";
@@ -187,6 +191,8 @@ function MangaEditorDialog({ record, genres, onClose, onSaved, onCoverSaved }: {
 }
 
 function MangaEditor({ record: originalRecord, genres, onSaved, onCoverSaved, onBusyChange }: { record?: AdminManga; genres: AdminGenre[]; onSaved: () => void; onCoverSaved: () => void; onBusyChange: (busy: boolean) => void }) {
+  const { user } = useAuth();
+  const owner = useRef(user?.id);
   const [selectedType, setSelectedType] = useState<string>(normalizeComicType(originalRecord?.comicType));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -203,11 +209,20 @@ function MangaEditor({ record: originalRecord, genres, onSaved, onCoverSaved, on
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = new FormData(event.currentTarget); setBusy(true); onBusyChange(true); setError("");
     try {
+      const cover = form.get("coverFile");
+      form.delete("coverFile");
       const result = await saveAdminManga(record?.id ?? null, form);
       if (result.error) setError(result.error);
-      else if (result.warning && result.data) {
-        setCreatedRecord(result.data); setError(result.warning); onCoverSaved();
-      } else onSaved();
+      else if (result.data) {
+        if (cover && typeof cover !== "string" && cover.size) {
+          // Remember the created manga before attempting its independent cover upload.
+          setCreatedRecord(result.data);
+          const payload = new FormData(); payload.set("coverImage", cover);
+          const uploaded = await uploadAdminCover(result.data.id, payload, owner.current);
+          if (uploaded.error) { setError(`Truyện đã được tạo. ${uploaded.error} Kiểm tra ảnh bìa hiện tại trước khi gửi lại.`); onCoverSaved(); return; }
+        }
+        onSaved();
+      }
     }
     catch (error) { setError(message(error)); } finally { setBusy(false); onBusyChange(false); }
   }

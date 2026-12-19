@@ -36,15 +36,14 @@ function assertUploadOwner(credential: AdminCredential, expectedUserId?: string)
   if (expectedUserId !== undefined && id(expectedUserId) !== credential.credential?.row.user_id) throw new AdminApiError("Tài khoản đã thay đổi. Hãy đăng nhập lại tài khoản đã mở lượt upload.", 401, "UPLOAD_ACCOUNT_CHANGED");
 }
 
-async function request<T>(credential: AdminCredential, path: string, method = "GET", body?: object | FormData, withMeta = false): Promise<T> {
-  const multipart = body instanceof FormData;
+async function request<T>(credential: AdminCredential, path: string, method = "GET", body?: object, withMeta = false): Promise<T> {
   const started = Date.now();
   let response: Response;
   try {
     response = await authenticatedFetch(credential, path, {
-      method, headers: { ...(!multipart && body ? { "Content-Type": "application/json" } : {}) },
-      ...(body ? { body: multipart ? body : JSON.stringify(body) } : {}),
-      cache: "no-store", signal: AbortSignal.timeout(multipart ? 180_000 : 15_000),
+      method, headers: { ...(body ? { "Content-Type": "application/json" } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      cache: "no-store", signal: AbortSignal.timeout(15_000),
     });
   } catch (error) {
     console.error("[admin-api] request failed", { method, path: path.split("?")[0], durationMs: Date.now() - started, reason: error instanceof Error && ["TimeoutError", "AbortError", "TypeError"].includes(error.name) ? error.name : "NetworkError" });
@@ -103,14 +102,6 @@ function slug(form: FormData, max: number) {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)) throw new Error("Slug chỉ gồm chữ thường, số và dấu gạch nối.");
   return value;
 }
-function images(form: FormData, field: string, maxCount: number, maxBytes: number) {
-  const files = form.getAll(field).filter((value): value is File => typeof value !== "string" && value.size > 0);
-  if (!files.length || files.length > maxCount) throw new Error(`Chọn từ 1 đến ${maxCount} ảnh.`);
-  if (files.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > maxBytes)) throw new Error(`Ảnh phải là JPEG, PNG hoặc WebP, tối đa ${maxBytes / 1024 / 1024} MiB mỗi ảnh.`);
-  if (files.reduce((sum, file) => sum + file.size, 0) > 80 * 1024 * 1024) throw new Error("Tổng dung lượng ảnh mỗi lần tải tối đa 80 MiB.");
-  return files;
-}
-
 export async function loadAdminCatalog(): Promise<AdminResult<{ mangas: AdminManga[]; genres: AdminGenre[] }>> {
   return result(async (token) => {
     const mangas: AdminManga[] = [];
@@ -156,8 +147,7 @@ export async function saveAdminComicType(mangaId: string, comicType: string): Pr
 }
 
 export async function saveAdminManga(mangaId: string | null, form: FormData): Promise<AdminResult<AdminManga>> {
-  let warning: string | undefined;
-  const saved = await result(async (token) => {
+  return result(async (token) => {
     const title = text(form, "title", 255, true);
     const status = text(form, "status", 20, true);
     if (!["ongoing", "completed", "hiatus", "cancelled"].includes(status)) throw new Error("Trạng thái truyện không hợp lệ.");
@@ -167,40 +157,25 @@ export async function saveAdminManga(mangaId: string | null, form: FormData): Pr
     if (year && (!Number.isSafeInteger(Number(year)) || Number(year) < 1)) throw new Error("Năm phát hành phải là số nguyên dương.");
     const coverImage = text(form, "coverImage", 500);
     if (coverImage && !/^https?:\/\//i.test(coverImage)) throw new Error("URL ảnh bìa phải bắt đầu bằng http:// hoặc https://.");
-    const selectedCover = form.get("coverFile");
-    const coverFile = selectedCover !== null && typeof selectedCover !== "string" && selectedCover.size > 0
-      ? images(form, "coverFile", 1, 5 * 1024 * 1024)[0] : undefined;
-    if (coverFile && (mangaId || coverImage)) throw new Error("Chỉ chọn một nguồn ảnh bìa khi tạo truyện.");
+    if ([...form.values()].some((value) => typeof value !== "string")) throw new Error("Tệp phải được gửi qua đường dẫn upload.");
     const genreIds = form.getAll("genreIds").map((value) => id(String(value)));
-    const manga = await request<AdminManga>(token, mangaId ? `/mangas/${id(mangaId)}` : "/mangas", mangaId ? "PATCH" : "POST", {
+    return request<AdminManga>(token, mangaId ? `/mangas/${id(mangaId)}` : "/mangas", mangaId ? "PATCH" : "POST", {
       title, slug: slug(form, 255), status, author: text(form, "author", 150), artist: text(form, "artist", 150),
       description: text(form, "description"),
       ...(comicType !== undefined ? { comicType } : {}),
       isFeatured: form.get("isFeatured") === "on", genreIds,
       ...(year ? { releaseYear: Number(year) } : {}), ...(coverImage ? { coverImage } : {}),
     });
-    if (!coverFile) return manga;
-    const payload = new FormData(); payload.set("coverImage", coverFile);
-    try { return await request<AdminManga>(token, `/mangas/${id(manga.id)}/cover`, "POST", payload); }
-    catch {
-      warning = "Truyện đã được tạo nhưng chưa tải được ảnh bìa. Hãy chọn lại ảnh ở phần Cập nhật ảnh bìa bên trên.";
-      return manga;
-    }
   });
-  return saved.data && warning ? { ...saved, warning } : saved;
 }
 
-export async function uploadAdminCover(mangaId: string, form: FormData): Promise<AdminResult<AdminManga>> {
-  return result(async (token) => {
-    const coverUrl = text(form, "coverUrl", 500);
-    if (coverUrl) {
-      let url: URL;
-      try { url = new URL(coverUrl); } catch { throw new Error("URL ảnh bìa không hợp lệ."); }
-      if (!["http:", "https:"].includes(url.protocol)) throw new Error("Ảnh bìa phải dùng URL http:// hoặc https://.");
-      return request(token, `/mangas/${id(mangaId)}`, "PATCH", { coverImage: coverUrl });
-    }
-    const payload = new FormData(); payload.append("coverImage", images(form, "coverImage", 1, 5 * 1024 * 1024)[0]);
-    return request(token, `/mangas/${id(mangaId)}/cover`, "POST", payload);
+export async function saveAdminCoverUrl(mangaId: string, coverUrl: string): Promise<AdminResult<AdminManga>> {
+  return result((token) => {
+    if (typeof coverUrl !== "string" || coverUrl.length > 500) throw new Error("URL ảnh bìa không hợp lệ.");
+    let url: URL;
+    try { url = new URL(coverUrl); } catch { throw new Error("URL ảnh bìa không hợp lệ."); }
+    if (!["http:", "https:"].includes(url.protocol)) throw new Error("Ảnh bìa phải dùng URL http:// hoặc https://.");
+    return request(token, `/mangas/${id(mangaId)}`, "PATCH", { coverImage: coverUrl });
   });
 }
 
@@ -221,43 +196,21 @@ export async function loadAdminChapters(mangaId: string): Promise<AdminResult<Ad
   });
 }
 
-export async function saveAdminChapter(mangaId: string, chapterId: string | null, form: FormData, expectedUserId?: string): Promise<AdminResult<AdminChapter>> {
+export async function saveAdminChapter(mangaId: string, chapterId: string, form: FormData, expectedUserId?: string): Promise<AdminResult<AdminChapter>> {
   return result(async (token) => {
     assertUploadOwner(token, expectedUserId);
     const number = text(form, "number", 9, true);
     if (!/^\d{1,6}(\.\d{1,2})?$/.test(number) || Number(number) <= 0) throw new Error("Số chương phải lớn hơn 0, tối đa 6 chữ số và 2 số thập phân.");
     const title = text(form, "title", 255);
     const path = `/mangas/${id(mangaId)}/chapters`;
-    if (chapterId) {
-      const status = text(form, "status", 20, true);
-      if (!["draft", "published"].includes(status)) throw new Error("Trạng thái chương không hợp lệ.");
-      return request(token, `${path}/${id(chapterId)}`, "PATCH", { number, title: title || null, status });
-    }
-    const payload = new FormData(); payload.set("number", number); if (title) payload.set("title", title);
-    const archive = form.get("archive");
-    if (archive !== null) {
-      if (typeof archive === "string" || !/\.cbz$/i.test(archive.name) || !archive.size || archive.size > 80 * 1024 * 1024 || form.getAll("images").length) throw new Error("Chọn một tệp CBZ tối đa 80 MiB, không gửi kèm ảnh rời.");
-      payload.set("archive", archive);
-      return request(token, `${path}/import`, "POST", payload);
-    }
-    for (const image of images(form, "images", 100, 15 * 1024 * 1024)) payload.append("images", image);
-    return request(token, path, "POST", payload);
+    const status = text(form, "status", 20, true);
+    if (!["draft", "published"].includes(status)) throw new Error("Trạng thái chương không hợp lệ.");
+    return request(token, `${path}/${id(chapterId)}`, "PATCH", { number, title: title || null, status });
   });
 }
 
 export async function loadAdminPages(mangaId: string, chapterId: string): Promise<AdminResult<AdminPage[]>> {
   return result((token) => request(token, `/mangas/${id(mangaId)}/chapters/${id(chapterId)}/pages`));
-}
-
-export async function uploadAdminPages(mangaId: string, chapterId: string, form: FormData, expectedUserId?: string): Promise<AdminResult<AdminPage[]>> {
-  return result((token) => {
-    assertUploadOwner(token, expectedUserId);
-    const startPage = Number(text(form, "startPage", 10, true));
-    if (!Number.isSafeInteger(startPage) || startPage < 1 || startPage > 2147483647) throw new Error("Số trang bắt đầu không hợp lệ.");
-    const payload = new FormData(); payload.set("startPage", String(startPage));
-    for (const image of images(form, "images", 100, 15 * 1024 * 1024)) payload.append("images", image);
-    return request(token, `/mangas/${id(mangaId)}/chapters/${id(chapterId)}/pages`, "POST", payload);
-  });
 }
 
 export async function deleteAdminRecord(kind: "manga" | "genre" | "chapter", recordId: string, mangaId?: string): Promise<AdminResult<null>> {

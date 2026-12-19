@@ -27,7 +27,6 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {
-    serverActions: { bodySizeLimit: "100mb" },
     // Keep strict checking and prerendering compatible with restricted runners.
     useTypeScriptCli: false,
     workerThreads: true,

@@ -19,6 +19,8 @@ const hooks = registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context);
 } });
 const adminModule = await import("../src/lib/admin.ts");
+const { POST: uploadRoute } = await import("../src/app/api/admin/uploads/[...target]/route.ts");
+const clientUpload = await import("../src/lib/admin-upload.ts");
 hooks.deregister();
 const originalFetch = globalThis.fetch;
 const originalBase = process.env.NEXUS_API_URL;
@@ -35,9 +37,18 @@ function session(role = "ADMIN", handle = () => json(null)) {
     if (url.endsWith("/auth/refresh")) return json({ accessToken: token }, "rotated");
     if (url.endsWith(`/users/${adminUser.id}`)) return json({ ...adminUser, role });
     assert.equal(new Headers(config.headers).get("Authorization"), `Bearer ${token}`);
+    if (config.body instanceof ReadableStream) {
+      const body = await new Response(config.body, { headers: config.headers }).formData();
+      config = { ...config, body, headers: {} };
+    }
     return handle(url, config);
   };
 }
+async function upload(path, form, owner = mangaId) {
+  const request = new Request(`http://localhost/api/admin/uploads/${path}`, { method: "POST", body: form, headers: { "x-upload-owner": owner } });
+  return (await uploadRoute(request, { params: Promise.resolve({ target: path.split("/") }) })).json();
+}
+const uploadChapter = (form, owner) => upload(`mangas/${mangaId}/chapters${form.has("archive") ? "/import" : ""}`, form, owner);
 function mangaForm() {
   const form = new FormData();
   for (const [key, value] of Object.entries({ title: "Truyện mới", slug: "truyen-moi", status: "ongoing", author: "Tác giả", releaseYear: "2026", genreIds: chapterId, isFeatured: "on" })) form.set(key, value);
@@ -50,9 +61,9 @@ test("every admin entry point denies anonymous requests even with a forged acces
   const calls = [
     () => adminModule.loadAdminUsers(), () => adminModule.loadAdminCatalog(), () => adminModule.saveAdminManga(null, mangaForm()),
     () => adminModule.saveAdminComicType(mangaId, "manga"),
-    () => adminModule.uploadAdminCover(mangaId, new FormData()), () => adminModule.saveAdminGenre(null, new FormData()),
+    () => upload(`mangas/${mangaId}/cover`, new FormData()), () => adminModule.saveAdminGenre(null, new FormData()),
     () => adminModule.loadAdminChapters(mangaId), () => adminModule.saveAdminChapter(mangaId, null, new FormData()),
-    () => adminModule.loadAdminPages(mangaId, chapterId), () => adminModule.uploadAdminPages(mangaId, chapterId, new FormData()),
+    () => adminModule.loadAdminPages(mangaId, chapterId), () => upload(`mangas/${mangaId}/chapters/${chapterId}/pages`, new FormData()),
     () => adminModule.deleteAdminRecord("manga", mangaId), () => adminModule.loadAdminUser(mangaId),
   ];
   for (const call of calls) assert.match((await call()).error, /đăng nhập/);
@@ -136,61 +147,26 @@ test("admin can create, edit, and clear manga descriptions", async () => {
   ]);
 });
 
-test("creating manga with a local cover sends JSON then uploads only the selected file", async () => {
+test("manga actions reject binary files; creation and cover upload use separate requests", async () => {
   const calls = [];
   session("ADMIN", (url, config) => {
     calls.push(url);
     if (url.endsWith("/cover")) {
-      assert.equal(config.method, "POST");
       assert.ok(config.body instanceof FormData);
-      assert.deepEqual([...config.body.keys()], ["coverImage"]);
       assert.equal(config.body.get("coverImage").name, "cover.png");
-      assert.equal(config.headers["Content-Type"], undefined);
       return json({ id: mangaId, coverImage: "https://images.test/cover.png" });
     }
-    assert.equal(config.method, "POST");
     assert.equal(JSON.parse(config.body).coverFile, undefined);
-    assert.equal(JSON.parse(config.body).coverImage, undefined);
-    return json({ id: mangaId, coverImage: null });
+    return json({ id: mangaId });
   });
-  const form = mangaForm();
-  form.set("coverFile", new File([new Uint8Array([137, 80, 78, 71])], "cover.png", { type: "image/png" }));
-  const result = await adminModule.saveAdminManga(null, form);
-  assert.equal(result.data.coverImage, "https://images.test/cover.png");
-  assert.equal(result.warning, undefined);
-  assert.equal(calls.length, 2);
-  assert.ok(calls[1].endsWith(`/mangas/${mangaId}/cover`));
-});
-
-test("invalid local covers are rejected before creating manga", async () => {
-  session("ADMIN", () => assert.fail("Invalid cover must not create manga"));
-  for (const file of [
-    new File(["text"], "cover.txt", { type: "text/plain" }),
-    new File([new Uint8Array(5 * 1024 * 1024 + 1)], "large.png", { type: "image/png" }),
-  ]) {
-    const form = mangaForm(); form.set("coverFile", file);
-    assert.ok((await adminModule.saveAdminManga(null, form)).error);
-  }
-  const form = mangaForm();
-  form.set("coverFile", new File(["png"], "cover.png", { type: "image/png" }));
-  form.set("coverImage", "https://images.test/cover.png");
+  const form = mangaForm(); form.set("coverFile", new File(["png"], "cover.png", { type: "image/png" }));
   assert.ok((await adminModule.saveAdminManga(null, form)).error);
-});
-
-test("a failed cover upload returns the created manga so the form can retry without duplicating it", async () => {
-  let creations = 0;
-  session("ADMIN", (url) => {
-    if (url.endsWith("/cover")) return new Response(null, { status: 503 });
-    creations++;
-    return json({ id: mangaId, coverImage: null });
-  });
-  const form = mangaForm();
-  form.set("coverFile", new File(["png"], "cover.png", { type: "image/png" }));
-  const result = await adminModule.saveAdminManga(null, form);
-  assert.equal(result.data.id, mangaId);
-  assert.equal(result.error, undefined);
-  assert.match(result.warning, /Truyện đã được tạo/);
-  assert.equal(creations, 1);
+  assert.equal(calls.length, 0);
+  const cover = form.get("coverFile"); form.delete("coverFile");
+  const created = await adminModule.saveAdminManga(null, form);
+  const payload = new FormData(); payload.set("coverImage", cover);
+  assert.equal((await upload(`mangas/${created.data.id}/cover`, payload)).data.coverImage, "https://images.test/cover.png");
+  assert.equal(calls.length, 2);
 });
 
 test("admin catalog loads every backend page and genre records", async () => {
@@ -221,7 +197,7 @@ test("chapter creation sends multipart images and never sends an unsupported dra
     return json({ id: chapterId });
   });
   const form = new FormData(); form.set("number", "1.5"); form.append("images", new File([new Uint8Array([255, 216, 255])], "1.jpg", { type: "image/jpeg" }));
-  assert.equal((await adminModule.saveAdminChapter(mangaId, null, form)).data.id, chapterId);
+  assert.equal((await uploadChapter(form)).data.id, chapterId);
 });
 
 test("invalid IDs, chapter numbers and missing images never reach mutation endpoints", async () => {
@@ -229,9 +205,9 @@ test("invalid IDs, chapter numbers and missing images never reach mutation endpo
   assert.ok((await adminModule.deleteAdminRecord("manga", "../../users")).error);
   assert.ok((await adminModule.saveAdminManga("invalid-id", mangaForm())).error);
   const form = new FormData(); form.set("number", "1.555");
-  assert.ok((await adminModule.saveAdminChapter(mangaId, null, form)).error);
+  assert.ok((await clientUpload.uploadAdminChapter(mangaId, form, mangaId)).error);
   form.set("number", "1");
-  assert.match((await adminModule.saveAdminChapter(mangaId, null, form)).error, /ảnh/);
+  assert.match((await clientUpload.uploadAdminChapter(mangaId, form, mangaId)).error, /ảnh/);
 });
 
 test("delete accepts empty 204 responses and surfaces backend permission and conflict errors", async () => {
@@ -257,11 +233,11 @@ test("cover URL updates use the manga PATCH contract and reject unsafe protocols
     return json({ id: mangaId, coverImage: "https://images.example.com/new-cover.jpg" });
   });
   const form = new FormData(); form.set("coverUrl", "https://images.example.com/new-cover.jpg");
-  assert.equal((await adminModule.uploadAdminCover(mangaId, form)).data.coverImage, "https://images.example.com/new-cover.jpg");
+  assert.equal((await adminModule.saveAdminCoverUrl(mangaId, String(form.get("coverUrl")))).data.coverImage, "https://images.example.com/new-cover.jpg");
   session("ADMIN", () => assert.fail("Invalid cover URLs must never reach a mutation endpoint"));
   for (const url of ["javascript:alert(1)", "file:///tmp/cover.jpg", "not-a-url"]) {
     form.set("coverUrl", url);
-    assert.ok((await adminModule.uploadAdminCover(mangaId, form)).error);
+    assert.ok((await adminModule.saveAdminCoverUrl(mangaId, String(form.get("coverUrl")))).error);
   }
 });
 
@@ -278,26 +254,26 @@ test("folder CBZ import creates a chapter through the archive endpoint with admi
   });
   const form = new FormData(); form.set("number", "2");
   form.set("archive", new File(["archive content"], "Chapter 2.cbz"));
-  assert.equal((await adminModule.saveAdminChapter(mangaId, null, form)).data.id, chapterId);
+  assert.equal((await uploadChapter(form)).data.id, chapterId);
 });
 
 test("folder CBZ import rejects mixed sources, invalid extensions and empty archives", async () => {
   session("ADMIN", () => assert.fail("Invalid archive must not reach a mutation"));
   const form = new FormData(); form.set("number", "2");
   form.set("archive", new File(["data"], "chapter.zip"));
-  assert.ok((await adminModule.saveAdminChapter(mangaId, null, form)).error);
+  assert.ok((await clientUpload.uploadAdminChapter(mangaId, form, mangaId)).error);
   form.set("archive", new File([], "chapter.cbz"));
-  assert.ok((await adminModule.saveAdminChapter(mangaId, null, form)).error);
+  assert.ok((await clientUpload.uploadAdminChapter(mangaId, form, mangaId)).error);
   form.set("archive", new File(["data"], "chapter.cbz"));
   form.set("images", new File(["data"], "1.png", { type: "image/png" }));
-  assert.ok((await adminModule.saveAdminChapter(mangaId, null, form)).error);
+  assert.ok((await clientUpload.uploadAdminChapter(mangaId, form, mangaId)).error);
 });
 
 
 test("upload failures retain backend error details and request IDs for the result screen", async () => {
   session("ADMIN", () => new Response(JSON.stringify({ message: "Image page-03.png is invalid", error: { code: "INVALID_IMAGE", message: "Image page-03.png is invalid" }, requestId: "request-image-03" }), { status: 400, headers: { "Content-Type": "application/json" } }));
   const form = new FormData(); form.set("number", "1"); form.set("images", new File(["bad-image"], "page-03.png", { type: "image/png" }));
-  const result = await adminModule.saveAdminChapter(mangaId, null, form);
+  const result = await uploadChapter(form);
   assert.match(result.error, /page-03.png/);
   assert.equal(result.status, 400);
   assert.equal(result.code, "INVALID_IMAGE");
@@ -308,12 +284,12 @@ test("upload failures retain backend error details and request IDs for the resul
 test("server and network upload errors are uncertain and never expose internal server messages", async () => {
   const form = new FormData(); form.set("number", "1"); form.set("images", new File(["image"], "1.png", { type: "image/png" }));
   session("ADMIN", () => new Response(JSON.stringify({ message: "Sensitive internal stack", error: { code: "INTERNAL_ERROR", message: "Sensitive internal stack" }, requestId: "request-server" }), { status: 500 }));
-  const failed = await adminModule.saveAdminChapter(mangaId, null, form);
+  const failed = await uploadChapter(form);
   assert.equal(failed.uncertain, true);
   assert.equal(failed.requestId, "request-server");
   assert.ok(!failed.error.includes("Sensitive"));
   session("ADMIN", () => { throw new TypeError("fetch failed"); });
-  assert.equal((await adminModule.saveAdminChapter(mangaId, null, form)).uncertain, true);
+  assert.equal((await uploadChapter(form)).uncertain, true);
 });
 
 
@@ -392,11 +368,52 @@ test("admin account directory rejects invalid filters and surfaces backend error
 test("chapter/page uploads reject a changed account before sending a write", async () => {
   session("ADMIN", () => assert.fail("Changed account must never upload"));
   for (const call of [
-    () => adminModule.saveAdminChapter(mangaId, null, new FormData(), chapterId),
-    () => adminModule.uploadAdminPages(mangaId, chapterId, new FormData(), chapterId),
+    () => uploadChapter(new FormData(), chapterId),
+    () => upload(`mangas/${mangaId}/chapters/${chapterId}/pages`, new FormData(), chapterId),
   ]) {
     const result = await call();
     assert.equal(result.status, 401); assert.equal(result.code, "UPLOAD_ACCOUNT_CHANGED");
     assert.equal(result.uncertain, false);
   }
+});
+
+test("upload handler checks live ADMIN role and restricts forwarding to multipart upload paths", async () => {
+  session("USER", () => assert.fail("Non-admin must not upload"));
+  assert.equal((await upload(`mangas/${mangaId}/cover`, new FormData())).status, 403);
+  session("ADMIN", () => assert.fail("Invalid paths must not reach the backend"));
+  for (const path of ['users', `mangas/${mangaId}`, `mangas/${mangaId}/chapters/${chapterId}`, 'mangas/invalid/cover']) {
+    assert.equal((await upload(path, new FormData())).status, 404);
+  }
+  const path = `mangas/${mangaId}/cover`;
+  const headers = { 'x-upload-owner': mangaId, 'content-type': 'application/json' };
+  const request = new Request(`http://localhost/${path}`, { method: 'POST', body: '{}', headers });
+  assert.equal((await uploadRoute(request, { params: Promise.resolve({ target: path.split('/') }) })).status, 415);
+  headers['content-type'] = 'multipart/form-data; boundary=test'; headers['content-length'] = String(6 * 1024 * 1024);
+  const oversized = new Request(`http://localhost/${path}`, { method: 'POST', body: 'data', headers });
+  assert.equal((await uploadRoute(oversized, { params: Promise.resolve({ target: path.split('/') }) })).status, 413);
+});
+
+test("single-use upload streams are never replayed even after a recognized guard 401", async () => {
+  let calls = 0;
+  session("ADMIN", () => { calls++; return Response.json({ error: { code: 'UNAUTHORIZED' } }, { status: 401 }); });
+  const form = new FormData(); form.set('number', '1'); form.set('images', new File(['image'], '1.png', { type: 'image/png' }));
+  const result = await uploadChapter(form);
+  assert.equal(calls, 1); assert.equal(result.status, 401); assert.equal(result.uncertain, false);
+});
+
+test("stream size is bounded even when the client omits Content-Length", async () => {
+  let sent = 0;
+  session();
+  globalThis.fetch = async (url, config) => {
+    if (url.endsWith(`/users/${mangaId}`)) return json(adminUser);
+    for await (const chunk of config.body) { assert.ok(chunk.byteLength); }
+    sent++; return json({});
+  };
+  const path = `mangas/${mangaId}/cover`;
+  const request = new Request(`http://localhost/${path}`, {
+    method: 'POST', duplex: 'half', headers: { 'x-upload-owner': mangaId, 'content-type': 'multipart/form-data; boundary=test' },
+    body: new ReadableStream({ start(controller) { for (let index = 0; index < 7; index++) controller.enqueue(new Uint8Array(1024 * 1024)); controller.close(); } }),
+  });
+  const result = await (await uploadRoute(request, { params: Promise.resolve({ target: path.split('/') }) })).json();
+  assert.equal(result.status, 413); assert.equal(result.code, 'UPLOAD_TOO_LARGE'); assert.equal(result.uncertain, true); assert.equal(sent, 0);
 });

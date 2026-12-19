@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, ChevronDown, Clock3, Download, FileImage, FolderOpen, LoaderCircle, RefreshCw, Upload, XCircle } from "lucide-react";
-import { loadAdminChapters, saveAdminChapter } from "@/lib/admin";
+import { loadAdminChapters } from "@/lib/admin";
+import { uploadAdminChapter } from "@/lib/admin-upload";
 import { imageType, scanFolder } from "@/lib/folder-import";
 import { reconcileUploads, runUploadQueue, uploadCounts, type UploadEntries, type UploadState } from "@/lib/upload-queue";
 import { chapterHref } from "@/lib/types";
@@ -60,7 +61,9 @@ export function FolderImporter({ mangaId, onBack, onChanged, onBusyChange, onPro
             const extension = type === "image/jpeg" ? "jpg" : type === "image/png" ? "png" : "webp";
             payload.append("images", new Blob([file], { type }), `${String(index + 1).padStart(6, "0")}.${extension}`);
           });
-          return saveAdminChapter(mangaId, null, payload, owner);
+          return uploadAdminChapter(mangaId, payload, owner, { onProgress: (percent) => {
+            if (mounted.current) setEntries((current) => ({ ...current, [chapter.number]: { state: "uploading", message: percent < 100 ? `Đang gửi tệp: ${percent}%` : "Đã gửi tệp; đang chờ máy chủ xử lý…" } }));
+          } });
         },
       });
       if (!mounted.current) return;
