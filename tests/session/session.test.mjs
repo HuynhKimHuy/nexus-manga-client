@@ -30,6 +30,7 @@ const { encryptToken, decryptToken } = await import('../../src/lib/session/token
 const { authenticatedFetch } = await import('../../src/lib/session/authenticated-fetch.ts');
 const auth = await import('../../src/lib/auth.ts');
 const admin = await import('../../src/lib/admin.ts');
+const { POST: uploadRoute } = await import('../../src/app/api/admin/uploads/[...target]/route.ts');
 const { runUploadQueue } = await import('../../src/lib/upload-queue.ts');
 hooks.deregister();
 const db = new pg.Pool({ connectionString: adminUrl, max: 3 });
@@ -52,6 +53,11 @@ const create = async (user = userA, repo) => {
 };
 const expireAccess = async id => db.query("UPDATE bff_session.sessions SET access_refresh_at=clock_timestamp()-interval '1 second' WHERE id_hash=$1", [sessionHash(id)]);
 const row = async id => (await db.query('SELECT * FROM bff_session.sessions WHERE id_hash=$1', [sessionHash(id)])).rows[0];
+async function uploadChapter(form, owner = userA.id) {
+  const path = `mangas/${userA.id}/chapters`;
+  const request = new Request(`http://localhost:3001/api/admin/uploads/${path}`, { method: 'POST', body: form, headers: { 'x-upload-owner': owner } });
+  return (await uploadRoute(request, { params: Promise.resolve({ target: path.split('/') }) })).json();
+}
 const rejected = value => Response.json({ error: { code: 'UNAUTHORIZED' } }, { status: value });
 beforeEach(async () => {
   await backend?.close();
@@ -130,6 +136,7 @@ test('cross-site and missing Origin cannot login, register, restore, logout or m
       assert.equal((await auth.login(userA.email, 'password123')).status, 403);
       assert.equal((await admin.loadAdminCatalog()).status, 403);
       assert.equal((await admin.saveAdminChapter(userA.id, null, new FormData())).status, 403);
+      assert.equal((await uploadChapter(new FormData())).status, 403);
       await assert.rejects(auth.register(userA.email, 'password123'), { reason: 'CsrfRejected' });
       await assert.rejects(auth.logout(), { reason: 'CsrfRejected' });
     });
@@ -299,6 +306,24 @@ test('unrecognized 401, network errors and 5xx writes are never retried', async 
   assert.equal(backend.refreshCalls, 0);
 });
 
+test('caller cancellation reaches the backend fetch and never replays a single-use stream', async () => {
+  const session = await create(); const original = globalThis.fetch;
+  const controller = new AbortController(); let calls = 0, observed;
+  globalThis.fetch = async (_url, init) => {
+    calls++; observed = init.signal;
+    assert.equal(init.duplex, 'half');
+    return new Promise((_resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
+  };
+  try {
+    const pending = authenticatedFetch({ id: session.id, service: service() }, `/mangas/${userA.id}/chapters`, {
+      method: 'POST', body: new ReadableStream(), signal: controller.signal,
+    });
+    while (!observed) await new Promise(resolve => setTimeout(resolve, 1));
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' }); assert.equal(calls, 1); assert.equal(observed.aborted, true);
+  } finally { globalThis.fetch = original; }
+});
+
 test('upload queue spans repeated expirations, pauses, logs in again and resumes without duplicates', async () => {
   const client = browser(); let entries = {}; const chapters = [1,2,3,4,5].map(number => ({ number: String(number) }));
   await context.run(client, async () => {
@@ -310,7 +335,7 @@ test('upload queue spans repeated expirations, pauses, logs in again and resumes
         const id = client.values.get(sessionCookie); await expireAccess(id);
         if (++uploads === 3) backend.sessions.get((await row(id)).backend_session_id).revoked = true;
         const body = new FormData(); body.set('number', chapter.number); body.set('images', new File(['test'], '1.png', { type: 'image/png' }));
-        return admin.saveAdminChapter(userA.id, null, body);
+        return uploadChapter(body);
       } };
     const first = await runUploadQueue(options);
     assert.equal(first.entries['1'].state, 'success'); assert.equal(first.entries['2'].state, 'success');
@@ -362,11 +387,11 @@ test('a stale upload owner cannot write with the account cookie changed by anoth
   const client = browser(); client.values.set(sessionCookie, other.id);
   await context.run(client, async () => {
     const payload = new FormData(); payload.set('number', '1'); payload.set('images', new File(['test'], '1.png', { type: 'image/png' }));
-    const blocked = await admin.saveAdminChapter(userA.id, null, payload, first.user.id);
+    const blocked = await uploadChapter(payload, first.user.id);
     assert.equal(blocked.status, 401); assert.equal(blocked.code, 'UPLOAD_ACCOUNT_CHANGED');
     assert.equal(backend.writes.size, 0);
     client.values.set(sessionCookie, first.id);
-    assert.ok((await admin.saveAdminChapter(userA.id, null, payload, first.user.id)).data);
+    assert.ok((await uploadChapter(payload, first.user.id)).data);
     assert.equal(backend.writes.size, 1);
   });
 });

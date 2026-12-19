@@ -36,7 +36,7 @@ function png() {
   const rows = Buffer.concat(Array.from({ length: 48 }, () => Buffer.concat([Buffer.from([0]), Buffer.alloc(32 * 4, 255)])));
   return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
-let storage, browser, directory, manga, accountA, accountB, puts = 0, revokeAfterSecond = false;
+let storage, browser, directory, manga, accountA, accountB, puts = 0, revokeAfterSecond = false, storageDelay = 1100;
 const apiRoot = process.env.NEXUS_TEST_API_ROOT ?? resolve('../nexus-manga-api');
 async function ready(url) {
   for (let index = 0; index < 150; index++) {
@@ -77,7 +77,7 @@ before(async () => {
       objects.set(request.url.split("?")[0], Buffer.concat(chunks)); puts++;
       // Revoke while chapter 2 is already authorized; its write completes, chapter 3 must stop.
       if (puts === 4 && revokeAfterSecond) await apiDb.query('UPDATE tbl_user_sessions SET revoked_at=clock_timestamp() WHERE user_id=$1', [accountA.id]);
-      await delay(1100);
+      await delay(storageDelay);
       response.writeHead(200, { ETag: '"test-etag"' }); return response.end();
     }
     if (request.method === 'DELETE') { objects.delete(request.url.split("?")[0]); response.writeHead(204); return response.end(); }
@@ -164,4 +164,148 @@ test('real full stack: token expiry, revoked session, account isolation, relogin
     await page.locator('.mr-book-stage.is-ready').waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll('.mr-book-host img')].some(image => image.naturalWidth === 32));
   } finally { await context.close(); }
+});
+
+function cbz() {
+  const image = png(), name = Buffer.from('1.png'), checksum = crc32(image);
+  const local = Buffer.alloc(30); local.writeUInt32LE(0x04034b50); local.writeUInt16LE(20, 4);
+  local.writeUInt32LE(checksum, 14); local.writeUInt32LE(image.length, 18); local.writeUInt32LE(image.length, 22); local.writeUInt16LE(name.length, 26);
+  const central = Buffer.alloc(46); central.writeUInt32LE(0x02014b50); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6);
+  central.writeUInt32LE(checksum, 16); central.writeUInt32LE(image.length, 20); central.writeUInt32LE(image.length, 24); central.writeUInt16LE(name.length, 28);
+  const offset = local.length + name.length + image.length;
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(1, 8); end.writeUInt16LE(1, 10);
+  end.writeUInt32LE(central.length + name.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([local, name, image, central, name, end]);
+}
+
+async function httpUpload(page, suffix, fields, file = png(), field = 'images', filename = '1.png', ownerId = accountA.id) {
+  return page.evaluate(async ({ path, fields, bytes, field, filename, ownerId }) => {
+    const body = new FormData();
+    for (const [key, value] of Object.entries(fields)) body.set(key, value);
+    body.set(field, new File([Uint8Array.from(atob(bytes), character => character.charCodeAt(0))], filename, { type: filename.endsWith('.cbz') ? 'application/zip' : 'image/png' }));
+    const response = await fetch(path, { method: 'POST', body, headers: { 'X-Upload-Owner': ownerId } });
+    return { status: response.status, body: await response.json() };
+  }, { path: `/api/admin/uploads/mangas/${manga.id}/${suffix}`, fields, bytes: file.toString('base64'), field, filename, ownerId });
+}
+
+test('production multipart: cover, single chapter, CBZ, pages, ownership and backend validation', { timeout: 60000 }, async () => {
+  storageDelay = 0;
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  await context.addInitScript(() => sessionStorage.setItem('nexus-manga:welcome:christmas-2026-12', 'dismissed'));
+  const page = await context.newPage(); page.setDefaultTimeout(15000);
+  const binaryRequests = [];
+  page.on('request', request => { if (request.url().includes('/api/admin/uploads/')) binaryRequests.push(request); });
+  try {
+    await page.goto(origin + '/profile'); await signIn(page, accountA.email);
+    await page.goto(origin + '/dashboard/manage');
+    const row = page.getByRole('row').filter({ hasText: manga.title });
+    await row.getByRole('button', { name: 'Quản lý chương', exact: true }).click();
+    await page.getByRole('button', { name: 'Tạo chương', exact: true }).click();
+    const editor = page.getByRole('form', { name: 'Upload chương mới', exact: true });
+    await editor.getByLabel('Số chương', { exact: true }).fill('10');
+    await editor.locator('input[type=file]').setInputFiles({ name: '1.png', mimeType: 'image/png', buffer: png() });
+    await editor.getByRole('button', { name: 'Upload và xuất bản chương', exact: true }).click();
+    await editor.getByText('Chương đã được xuất bản.', { exact: false }).waitFor();
+    const single = (await chapters()).find(chapter => Number(chapter.number) === 10); assert.ok(single);
+    const cover = await httpUpload(page, 'cover', {}, png(), 'coverImage', 'cover.png');
+    assert.equal(cover.status, 200); assert.ok(cover.body.data.coverImage.includes('/test-bucket/'));
+    const imported = await httpUpload(page, 'chapters/import', { number: '11' }, cbz(), 'archive', 'Chapter 11.cbz');
+    assert.equal(imported.status, 200); assert.equal(Number(imported.body.data.number), 11);
+    const published = await httpUpload(page, `chapters/${single.id}/pages`, { startPage: '2' });
+    assert.equal(published.status, 409); // Preserve Nest's draft-only page-upload contract.
+    await apiDb.query("UPDATE tbl_chapters SET status='draft' WHERE id=$1", [single.id]);
+    await editor.getByRole('button', { name: 'Về danh sách chương', exact: true }).click();
+    await page.locator('li').filter({ has: page.getByText(/^Chương 10(?:\.00)?$/) }).getByRole('button', { name: 'Ảnh trang', exact: true }).click();
+    await page.getByLabel('Ảnh trang', { exact: true }).setInputFiles({ name: '2.png', mimeType: 'image/png', buffer: png() });
+    await page.locator('input[type=checkbox][required]').check();
+    await page.getByRole('button', { name: 'Tải ảnh trang', exact: true }).click();
+    await page.getByText('Đã cập nhật 1 trang ảnh', { exact: false }).waitFor();
+    const pages = await httpUpload(page, `chapters/${single.id}/pages`, { startPage: '3' });
+    assert.equal(pages.status, 200); assert.ok(Array.isArray(pages.body.data)); assert.equal(pages.body.data[0].pageNumber, 3);
+    assert.equal((await apiDb.query('SELECT count(*) FROM tbl_chapter_pages WHERE chapter_id=$1', [single.id])).rows[0].count, '3');
+    const before = puts;
+    assert.equal((await httpUpload(page, 'chapters', { number: '12' }, png(), 'images', '1.png', accountB.id)).status, 401);
+    const invalid = await httpUpload(page, 'chapters', { number: '12' }, Buffer.from('invalid image'));
+    assert.equal(invalid.status, 400); assert.equal(invalid.body.uncertain, false);
+    assert.equal(puts, before);
+    const denied = await page.evaluate(async path => {
+      const response = await fetch(path, { method: 'POST', body: new FormData(), headers: { 'X-Upload-Owner': 'wrong', 'Content-Type': 'text/plain' } });
+      return response.status;
+    }, `/api/admin/uploads/mangas/${manga.id}/cover`);
+    assert.equal(denied, 401);
+    for (const request of binaryRequests) {
+      const headers = await request.allHeaders();
+      assert.equal(headers['next-action'], undefined); assert.equal(headers.authorization, undefined);
+    }
+    // Live role lookup rejects demotion even if the session was created as ADMIN.
+    await apiDb.query("UPDATE tbl_users SET role='USER' WHERE id=$1", [accountA.id]);
+    const nonAdmin = await httpUpload(page, 'chapters', { number: '12' });
+    assert.equal(nonAdmin.status, 403); assert.equal(nonAdmin.body.code, 'ADMIN_REQUIRED'); assert.equal(puts, before);
+    await apiDb.query("UPDATE tbl_users SET role='ADMIN' WHERE id=$1", [accountA.id]);
+  } finally {
+    await apiDb.query("UPDATE tbl_users SET role='ADMIN' WHERE id=$1", [accountA.id]);
+    await context.close();
+  }
+  const response = await fetch(`${origin}/api/admin/uploads/mangas/${manga.id}/cover`, {
+    method: 'POST', body: new FormData(), headers: { Origin: origin, 'X-Upload-Owner': accountA.id },
+  });
+  assert.equal(response.status, 401);
+  const crossSite = await fetch(`${origin}/api/admin/uploads/mangas/${manga.id}/cover`, { method: 'POST', body: new FormData(), headers: { Origin: 'https://attacker.example' } });
+  assert.equal(crossSite.status, 403);
+});
+
+test('consecutive 8 MiB uploads do not retain a full file per request in production Next', { timeout: 90000 }, async () => {
+  storageDelay = 0;
+  const context = await browser.newContext();
+  await context.addInitScript(() => sessionStorage.setItem('nexus-manga:welcome:christmas-2026-12', 'dismissed'));
+  const page = await context.newPage();
+  try {
+    await page.goto(origin + '/profile'); await signIn(page, accountA.email);
+    const file = Buffer.alloc(8 * 1024 * 1024); png().copy(file);
+    const nextProcess = processes.at(-1);
+    const rss = async () => Number((await readFile(`/proc/${nextProcess.pid}/status`, 'utf8')).match(/^VmRSS:\s+(\d+)/m)[1]) * 1024;
+    const samples = [];
+    for (let index = 0; index < 16; index++) {
+      assert.equal((await httpUpload(page, 'chapters', { number: String(100 + index) }, file)).status, 200);
+      samples.push(await rss());
+    }
+    const growth = Math.max(...samples.slice(8)) - Math.max(...samples.slice(0, 8));
+    console.info('Production Next RSS samples (MiB):', samples.map(bytes => Math.round(bytes / 1024 / 1024)), 'late growth MiB:', Math.round(growth / 1024 / 1024));
+    assert.ok(growth < 64 * 1024 * 1024, 'RSS must not grow by another full batch of 8 files');
+    const saved = (await chapters()).filter(chapter => Number(chapter.number) >= 100);
+    assert.equal(saved.length, 16);
+  } finally { await context.close(); }
+});
+
+test('new-manga cover failure retains its record and replacement uses the multipart endpoint', { timeout: 45000 }, async () => {
+  storageDelay = 0;
+  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  await context.addInitScript(() => sessionStorage.setItem('nexus-manga:welcome:christmas-2026-12', 'dismissed'));
+  const page = await context.newPage(); page.setDefaultTimeout(15000);
+  const slug = `cover-transport-${randomUUID()}`;
+  try {
+    await page.goto(origin + '/profile'); await signIn(page, accountA.email);
+    await page.goto(origin + '/dashboard/manage');
+    await page.getByRole('button', { name: 'Tạo truyện', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Tên truyện', { exact: true }).fill('Cover Transport Test');
+    await dialog.getByLabel('Slug', { exact: true }).fill(slug);
+    await dialog.getByLabel('Chọn ảnh bìa truyện mới', { exact: true }).setInputFiles({ name: 'cover.png', mimeType: 'image/png', buffer: png() });
+    // Simulated edge denial tests the client's Cloudflare classification and partial-create recovery.
+    await page.route('**/api/admin/uploads/**/cover', route => route.fulfill({ status: 403, contentType: 'text/html', headers: { 'cf-ray': 'isolated-test-ray' }, body: '<html>Cloudflare blocked</html>' }));
+    await dialog.getByRole('button', { name: 'Tạo truyện', exact: true }).click();
+    await dialog.getByText('Truyện đã được tạo.', { exact: false }).waitFor();
+    await dialog.getByText('Cloudflare', { exact: false }).waitFor();
+    let created = (await apiDb.query('SELECT id,cover_image FROM tbl_mangas WHERE slug=$1', [slug])).rows;
+    assert.equal(created.length, 1); assert.equal(created[0].cover_image, null);
+    await page.unroute('**/api/admin/uploads/**/cover');
+    await dialog.getByLabel('Chọn ảnh bìa', { exact: true }).setInputFiles({ name: 'retry.png', mimeType: 'image/png', buffer: png() });
+    const requestPromise = page.waitForRequest(request => request.url().includes(`/api/admin/uploads/mangas/${created[0].id}/cover`));
+    await dialog.getByRole('button', { name: 'Cập nhật ảnh bìa', exact: true }).click();
+    const request = await requestPromise;
+    assert.equal((await request.allHeaders())['next-action'], undefined);
+    await dialog.getByText('Đã cập nhật ảnh bìa.', { exact: true }).waitFor();
+    created = (await apiDb.query('SELECT id,cover_image FROM tbl_mangas WHERE slug=$1', [slug])).rows;
+    assert.equal(created.length, 1); assert.ok(created[0].cover_image);
+  } finally { await context.close(); await apiDb.query('DELETE FROM tbl_mangas WHERE slug=$1', [slug]); }
 });

@@ -136,3 +136,33 @@ test('account changes and logout propagate to an already-open tab without sharin
     assert.ok(!signal.includes(userA.id) && !signal.includes(userB.email));
   } finally { await context.close(); }
 });
+
+test('interrupted upload responses are reconciled and browser network failures stop without replay', async () => {
+  fixture.writes.clear(); fixture.mode = 'upload-disconnect';
+  const context = await browser.newContext();
+  await context.addInitScript(() => sessionStorage.setItem('nexus-manga:welcome:christmas-2026-12', 'dismissed'));
+  const page = await context.newPage(); page.setDefaultTimeout(15000);
+  const directory = await mkdtemp(join(tmpdir(), 'nexus-interrupted-upload-'));
+  let attempts = 0;
+  page.on('request', request => { if (request.url().includes('/api/admin/uploads/')) attempts++; });
+  try {
+    const chapter = join(directory, 'Chapter 21'); await mkdir(chapter); await writeFile(join(chapter, '1.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    await login(page); await page.goto(origin + '/dashboard/manage');
+    await page.getByRole('button', { name: 'Quản lý chương', exact: true }).click();
+    await page.getByRole('button', { name: 'Import thư mục', exact: true }).click();
+    await page.getByLabel('Chọn thư mục truyện', { exact: true }).setInputFiles(directory);
+    await page.getByRole('button', { name: 'Upload và xuất bản', exact: true }).click();
+    await page.locator('li[data-state="exists"]').waitFor();
+    assert.equal(fixture.writes.size, 1); assert.equal(attempts, 1);
+    fixture.mode = 'ok';
+    const next = join(directory, 'Chapter 22'); await mkdir(next); await writeFile(join(next, '1.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    await page.getByLabel('Chọn thư mục truyện', { exact: true }).setInputFiles(directory);
+    await page.route('**/api/admin/uploads/**', route => route.abort('connectionreset'));
+    await page.getByRole('button', { name: 'Upload và xuất bản', exact: true }).click();
+    await page.locator('li[data-state="uncertain"]').waitFor();
+    const before = attempts;
+    await page.getByRole('button', { name: 'Kiểm tra kết quả trên máy chủ', exact: true }).click();
+    await page.getByText('Đã kiểm tra kết quả trên máy chủ.', { exact: false }).waitFor();
+    assert.equal(attempts, before); assert.equal(fixture.writes.size, 1);
+  } finally { fixture.mode = 'ok'; await context.close(); await rm(directory, { recursive: true, force: true }); }
+});

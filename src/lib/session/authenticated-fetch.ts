@@ -11,13 +11,16 @@ export async function authenticatedFetch(session: AuthenticatedRequest, path: st
   if (!/^\/(users|mangas|genres)(\/|\?|$)/.test(path)) throw new Error("Invalid protected endpoint");
   const requestId = randomUUID();
   const method = init.method ?? "GET";
+  const streaming = init.body instanceof ReadableStream;
   const send = async (credential: Credential) => {
     const headers = new Headers(init.headers);
     headers.set("Authorization", `Bearer ${credential.token}`);
     headers.set("X-Request-ID", requestId);
     try {
+      const timeout = AbortSignal.timeout(streaming || init.body instanceof FormData ? 180000 : 15000);
       const response = await fetch(`${apiBase()}${path}`, { ...init, method, headers, cache: "no-store", redirect: "error",
-        signal: AbortSignal.timeout(init.body instanceof FormData ? 180000 : 15000) });
+        ...(streaming ? { duplex: "half" } : {}),
+        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
       authLog(requestId, path, response.status, "api", "ResponseReceived");
       return response;
     } catch (error) {
@@ -32,7 +35,7 @@ export async function authenticatedFetch(session: AuthenticatedRequest, path: st
     const rejected = await response.clone().json().catch(() => null);
     // Nest JwtAuthGuard throws UNAUTHORIZED before interceptors/controllers perform writes.
     // Unknown/gateway 401s provide no such evidence and are never retried.
-    if (rejected?.error?.code === "UNAUTHORIZED") {
+    if (rejected?.error?.code === "UNAUTHORIZED" && !streaming) {
       const fresh = await session.service.valid(session.id, requestId, credential.version);
       session.credential = fresh;
       response = await send(fresh);

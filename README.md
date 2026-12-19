@@ -5,6 +5,8 @@ TypeScript và Lucide. UI trắng, đen, xám theo mockup, ảnh bìa và ảnh 
 giữ màu gốc. CSS giao diện chung ở `src/app/globals.css`; trình đọc được tách
 trong `src/components/reader.css`, không cần tải font từ bên ngoài.
 
+Upload production: xem [báo cáo audit, kiểm thử và hướng dẫn triển khai/rollback](docs/upload-transport-review.md).
+
 ## Chạy ứng dụng
 
 ```bash
