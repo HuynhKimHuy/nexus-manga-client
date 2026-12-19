@@ -269,16 +269,9 @@
   flex-direction: column;
   align-items: center;
   width: 100%;
+  margin-inline: auto;
 }
-.mr-scroll.mr-fit-screen .mr-image {
-  width: min(
-    100%,
-    calc(
-      (100dvh - var(--mr-top) - var(--mr-bottom)) * var(--page-ratio, 0.636667)
-    )
-  );
-}
-.mr-scroll.mr-fit-custom .mr-image {
+.mr-scroll.mr-fit-custom .mr-scroll-pages {
   max-width: var(--custom-width);
 }
 .mr-with-gap .mr-scroll-pages {

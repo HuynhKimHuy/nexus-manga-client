@@ -32,6 +32,8 @@ export function VerticalReader({
   const scroller = useRef<HTMLDivElement>(null);
   const pageRef = useRef(initialPage);
   const anchor = useRef({ page: initialPage, offset: 0 });
+  // A continuous strip shares one width; fitting each page to height breaks it.
+  const fit = settings.fit === "custom" ? "custom" : "width";
   const report = useEffectEvent(onPageChange);
   const nodes = () =>
     Array.from(
@@ -53,7 +55,7 @@ export function VerticalReader({
 
   useLayoutEffect(() => {
     goTo(pageRef.current);
-  }, [settings.fit, settings.width]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [fit, settings.width]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const element = scroller.current;
     if (!element) return;
@@ -103,7 +105,7 @@ export function VerticalReader({
   return (
     <div
       ref={scroller}
-      className={`mr-scroll mr-fit-${settings.fit} ${settings.gap ? "mr-with-gap" : ""}`}
+      className={`mr-scroll mr-fit-${fit} ${settings.gap ? "mr-with-gap" : ""}`}
       tabIndex={0}
       aria-label="Đọc cuộn dọc"
     >

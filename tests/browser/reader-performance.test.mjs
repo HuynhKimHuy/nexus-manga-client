@@ -151,6 +151,58 @@ test('desktop and reduced motion preserve spread, direction and instant touch tu
   } finally { await context.close(); }
 });
 
+test('vertical strips keep banners, portrait and long pages at one width across viewports', async () => {
+  const { context, page, errors } = await session();
+  await context.addInitScript(key => localStorage.setItem(key, JSON.stringify({
+    settings: { mode: 'scroll', fit: 'screen', width: 620, gap: false },
+  })), personalKey);
+  await page.route('**/image/2.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="3200"><rect width="100%" height="100%" fill="lightblue"/></svg>' }));
+  await page.route('**/image/3.svg', route => route.fulfill({ contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000"><rect width="100%" height="100%" fill="pink"/></svg>' }));
+  const widths = () => page.locator('.mr-scroll').evaluate(scroller => ({
+    available: scroller.clientWidth,
+    pages: [...scroller.querySelectorAll('[data-reader-page]')].slice(0, 4).map(element => {
+      const image = element.querySelector('img');
+      return { width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height,
+        top: element.offsetTop, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight };
+    }),
+  }));
+  try {
+    await page.goto(origin + readerPath);
+    await page.locator('.mr-scroll').waitFor();
+    for (let number = 1; number <= 4; number++) {
+      const image = page.locator(`.mr-scroll [data-reader-page="${number}"]`);
+      await image.scrollIntoViewIfNeeded();
+      await image.locator('img').evaluate(image => image.decode());
+      await page.locator(`.mr-scroll [data-reader-page="${number}"].is-loaded`).waitFor();
+    }
+    for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }, { width: 1280, height: 900 }]) {
+      await page.setViewportSize(viewport);
+      const metrics = await widths();
+      for (const [index, image] of metrics.pages.entries()) {
+        assert.ok(Math.abs(image.width - metrics.available) < 1, `page ${index + 1} must fill the strip at ${viewport.width}px`);
+        assert.ok(Math.abs(image.height - image.width * image.naturalHeight / image.naturalWidth) < 1, 'preserve image proportions without cropping');
+        if (index) assert.ok(Math.abs(image.top - metrics.pages[index - 1].top - metrics.pages[index - 1].height) < 1, 'no added gaps between slices');
+      }
+    }
+    await page.locator('.mr-scroll').focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.getByRole('button', { name: 'Cài đặt đọc', exact: true }).click();
+    const fit = page.getByLabel('Kích thước ảnh');
+    assert.equal(await fit.inputValue(), 'width');
+    assert.equal(await fit.locator('option[value="screen"]').count(), 0);
+    await fit.selectOption('custom');
+    await page.getByRole('button', { name: 'Đóng cài đặt', exact: true }).click();
+    for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      const metrics = await widths();
+      for (const image of metrics.pages) assert.ok(Math.abs(image.width - Math.min(620, metrics.available)) < 1, 'custom width applies to the entire strip and fits mobile');
+    }
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
 test('catalog hydrates without replacement and follow state persists', async () => {
   const { context, page, errors } = await session();
   try {

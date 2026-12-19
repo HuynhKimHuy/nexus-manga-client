@@ -9,6 +9,7 @@ export function ReaderPreferences({
   settings: ReaderSettings;
   onChange: (settings: Partial<ReaderSettings>) => void;
 }) {
+  const fit = settings.mode === "scroll" && settings.fit === "screen" ? "width" : settings.fit;
   return (
     <div className="mr-preferences">
       <label>
@@ -53,12 +54,12 @@ export function ReaderPreferences({
       <label>
         <span>Kích thước ảnh</span>
         <select
-          value={settings.fit}
+          value={fit}
           onChange={(e) =>
             onChange({ fit: e.target.value as ReaderSettings["fit"] })
           }
         >
-          <option value="screen">Vừa chiều cao</option>
+          {settings.mode === "book" && <option value="screen">Vừa chiều cao</option>}
           <option value="width">Vừa chiều rộng</option>
           <option value="custom">Chiều rộng tùy chỉnh</option>
         </select>
