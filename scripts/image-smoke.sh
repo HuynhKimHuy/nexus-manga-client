@@ -18,10 +18,12 @@ trap cleanup EXIT
 
 docker network create "$network" >/dev/null
 # These credentials belong only to a disposable database on an isolated network.
+# The temporary initialization server only listens on a Unix socket. Query the
+# final TCP server and the target database before allowing migrations to start.
 docker run --detach --name "$postgres" --network "$network" \
   --env POSTGRES_DB=nexus_bff_image_test \
   --env POSTGRES_PASSWORD=ci-owner-only \
-  --health-cmd='pg_isready -U postgres -d nexus_bff_image_test' \
+  --health-cmd='PGPASSWORD="$POSTGRES_PASSWORD" psql --host=127.0.0.1 --username=postgres --dbname=nexus_bff_image_test --no-password --tuples-only --command="SELECT 1" >/dev/null' \
   --health-interval=1s --health-timeout=3s --health-retries=30 \
   postgres:18-alpine >/dev/null
 
@@ -34,6 +36,7 @@ for attempt in {1..45}; do
   sleep 1
 done
 if [ "$ready" != true ]; then
+  docker logs "$postgres"
   echo 'Smoke test database failed to become ready' >&2
   exit 1
 fi
