@@ -1,6 +1,7 @@
 "use server";
 
 import { isComicType } from "./comic-types.mjs";
+import { adminMangaQuery, type AdminMangaFilters } from "./admin-manga-filters.ts";
 import { assertSameOrigin, currentSessionId, sessions } from "./session/request-session.ts";
 import { authenticatedFetch, authenticatedUser, type AuthenticatedRequest } from "./session/authenticated-fetch.ts";
 import { SessionError } from "./session/token.service.ts";
@@ -104,13 +105,32 @@ function slug(form: FormData, max: number) {
 }
 export async function loadAdminCatalog(): Promise<AdminResult<{ mangas: AdminManga[]; genres: AdminGenre[] }>> {
   return result(async (token) => {
-    const mangas: AdminManga[] = [];
-    for (let page = 1, totalPages = 1; page <= totalPages; page++) {
-      const payload = await request<{ data: AdminManga[]; meta: { totalPages: number } }>(token, `/mangas?limit=50&page=${page}`, "GET", undefined, true);
-      mangas.push(...payload.data); totalPages = payload.meta.totalPages;
-    }
-    return { mangas, genres: await request<AdminGenre[]>(token, "/genres") };
+    return { mangas: await readAdminMangas(token), genres: await request<AdminGenre[]>(token, "/genres") };
   });
+}
+
+async function readAdminMangas(token: AdminCredential, filters?: AdminMangaFilters) {
+  const query = filters ? adminMangaQuery(filters) : new URLSearchParams();
+  query.set("limit", "50");
+  const mangas: AdminManga[] = [];
+  for (let page = 1, totalPages = 1; page <= totalPages; page++) {
+    query.set("page", String(page));
+    const payload = await request<{ data: AdminManga[]; meta: { totalPages: number } }>(token, `/mangas?${query}`, "GET", undefined, true);
+    mangas.push(...payload.data); totalPages = payload.meta.totalPages;
+  }
+  return mangas;
+}
+
+export async function loadAdminMangas(filters: AdminMangaFilters): Promise<AdminResult<AdminManga[]>> {
+  return result((token) => readAdminMangas(token, filters));
+}
+
+export async function loadAdminManga(mangaId: string): Promise<AdminResult<AdminManga>> {
+  return result((token) => request(token, `/mangas/${id(mangaId)}`));
+}
+
+export async function loadAdminGenres(): Promise<AdminResult<AdminGenre[]>> {
+  return result((token) => request(token, "/genres"));
 }
 
 export async function loadAdminUsers(page = 1, search = ""): Promise<AdminResult<AdminUserDirectory>> {

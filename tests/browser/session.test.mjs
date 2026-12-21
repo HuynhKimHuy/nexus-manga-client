@@ -91,8 +91,8 @@ test('upload window preserves selected files and completed chapters across reaut
     }
     await login(page);
     await page.goto(origin + '/dashboard/manage');
-    await page.getByRole('button', { name: 'Quản lý chương', exact: true }).click();
-    await page.getByRole('button', { name: 'Import thư mục', exact: true }).click();
+    await page.getByRole('link', { name: 'Quản lý chương', exact: true }).click();
+    await page.getByRole('button', { name: 'Nhập thư mục', exact: true }).click();
     await page.getByLabel('Chọn thư mục truyện', { exact: true }).setInputFiles(directory);
     fixture.afterWrite = chapter => { if (chapter.number === '2') for (const session of fixture.sessions.values()) session.revoked = true; };
     await page.getByRole('button', { name: 'Upload và xuất bản', exact: true }).click();
@@ -148,8 +148,8 @@ test('interrupted upload responses are reconciled and browser network failures s
   try {
     const chapter = join(directory, 'Chapter 21'); await mkdir(chapter); await writeFile(join(chapter, '1.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
     await login(page); await page.goto(origin + '/dashboard/manage');
-    await page.getByRole('button', { name: 'Quản lý chương', exact: true }).click();
-    await page.getByRole('button', { name: 'Import thư mục', exact: true }).click();
+    await page.getByRole('link', { name: 'Quản lý chương', exact: true }).click();
+    await page.getByRole('button', { name: 'Nhập thư mục', exact: true }).click();
     await page.getByLabel('Chọn thư mục truyện', { exact: true }).setInputFiles(directory);
     await page.getByRole('button', { name: 'Upload và xuất bản', exact: true }).click();
     await page.locator('li[data-state="exists"]').waitFor();

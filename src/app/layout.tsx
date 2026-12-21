@@ -16,8 +16,8 @@ export async function generateMetadata(): Promise<Metadata> {
     ...pageMetadata({ title: "Đọc manga tiếng Việt", description: siteDescription, path: "/" }),
     metadataBase: siteConfig().url,
     icons: {
-      icon: { url: "/favicon.svg", type: "image/svg+xml" },
-      shortcut: "/favicon.svg",
+      icon: { url: "/favicon.svg?v=20261220", type: "image/svg+xml", sizes: "any" },
+      shortcut: "/favicon.svg?v=20261220",
     },
     title: {
       default: "Nexus Manga | Đọc manga tiếng Việt",

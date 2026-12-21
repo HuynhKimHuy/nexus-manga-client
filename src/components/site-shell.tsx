@@ -31,10 +31,9 @@ export function Brand({ light = false }: { light?: boolean }) {
     <Link
       href="/"
       className={`brand ${light ? "brand-light" : ""}`}
-      aria-label="Nexus Manga - Trang chủ"
+      aria-label="Truyện Mất Ngủ - Trang chủ"
     >
-      <Image src="/logo.svg" alt="Nexus Manga" width={420} height={110} className={`${holiday.logo} ${holiday.logoLight}`} unoptimized />
-      <Image src="/logo-dark.svg" alt="Nexus Manga" width={420} height={110} className={`${holiday.logo} ${holiday.logoDark}`} unoptimized />
+      <Image src="/logo.svg" alt="Truyện Mất Ngủ" width={2172} height={724} className={holiday.logo} unoptimized />
     </Link>
   );
 }

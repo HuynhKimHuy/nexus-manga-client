@@ -133,8 +133,8 @@ test('real full stack: token expiry, revoked session, account isolation, relogin
     const cookies = (await context.cookies()).filter(cookie => cookie.name.startsWith('nexus-manga:'));
     assert.equal(cookies.length, 1); assert.equal(cookies[0].name, 'nexus-manga:session');
     await page.goto(origin + '/dashboard/manage');
-    await page.getByRole('row').filter({ hasText: manga.title }).getByRole('button', { name: 'Quản lý chương', exact: true }).click();
-    await page.getByRole('button', { name: 'Import thư mục', exact: true }).click();
+    await page.getByRole('row').filter({ hasText: manga.title }).getByRole('link', { name: 'Quản lý chương', exact: true }).click();
+    await page.getByRole('button', { name: 'Nhập thư mục', exact: true }).click();
     await page.getByLabel('Chọn thư mục truyện', { exact: true }).setInputFiles(folder);
     revokeAfterSecond = true;
     await page.getByRole('button', { name: 'Upload và xuất bản', exact: true }).click();
@@ -199,8 +199,8 @@ test('production multipart: cover, single chapter, CBZ, pages, ownership and bac
     await page.goto(origin + '/profile'); await signIn(page, accountA.email);
     await page.goto(origin + '/dashboard/manage');
     const row = page.getByRole('row').filter({ hasText: manga.title });
-    await row.getByRole('button', { name: 'Quản lý chương', exact: true }).click();
-    await page.getByRole('button', { name: 'Tạo chương', exact: true }).click();
+    await row.getByRole('link', { name: 'Quản lý chương', exact: true }).click();
+    await page.getByRole('button', { name: 'Upload chương', exact: true }).click();
     const editor = page.getByRole('form', { name: 'Upload chương mới', exact: true });
     await editor.getByLabel('Số chương', { exact: true }).fill('10');
     await editor.locator('input[type=file]').setInputFiles({ name: '1.png', mimeType: 'image/png', buffer: png() });

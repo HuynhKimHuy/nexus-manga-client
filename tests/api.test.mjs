@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { loadCatalog, loadChapters, loadComicTypes } from "../src/lib/api.ts";
+import { loadBrowseCatalog, loadCatalog, loadChapters, loadComicTypes } from "../src/lib/api.ts";
 
 const originalFetch = globalThis.fetch;
 const originalBase = process.env.NEXUS_API_URL;
@@ -69,6 +69,56 @@ test("catalog maps genre names returned by the current backend", async () => {
   const result = await loadCatalog();
   assert.equal(result.error, undefined);
   assert.deepEqual(result.data[0].genres, ["Hành động"]);
+});
+
+test("browse calls the existing controller with a genre slug and reads every candidate page", async () => {
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    const parsed = new URL(url);
+    requests.push(parsed);
+    if (parsed.pathname.endsWith('/genres')) return json({ data: [{ name: 'Hành động', slug: 'action' }] });
+    return json({ data: [manga], meta: { totalPages: 2 } });
+  };
+  const result = await loadBrowseCatalog({ comicType: 'manhwa', statuses: ['completed'], genres: ['Hành động', 'Phiêu lưu'] });
+  assert.equal(result.error, undefined);
+  assert.equal(result.data.length, 2);
+  assert.equal(requests[0].pathname, '/api/v1/genres');
+  for (const [index, url] of requests.slice(1).entries()) {
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      comicType: 'manhwa', status: 'completed', genre: 'action', limit: '50', page: String(index + 1),
+    });
+  }
+});
+
+test("browse broadens multi-status queries without sending unsupported API parameters", async () => {
+  let request;
+  globalThis.fetch = async (url) => {
+    request = new URL(url);
+    return json({ data: [{ ...manga, author: 'Tác giả' }], meta: { totalPages: 1 } });
+  };
+  const result = await loadBrowseCatalog({ comicType: '', statuses: ['ongoing', 'completed'], genres: [], q: 'Tác giả', sort: 'rating' });
+  assert.equal(result.data[0].author, 'Tác giả');
+  assert.deepEqual(Object.fromEntries(request.searchParams), { limit: '50', page: '1' });
+});
+
+test("browse can still filter catalog genre names when genre metadata fails", async () => {
+  const requests = [];
+  globalThis.fetch = async (url) => {
+    requests.push(url);
+    if (url.endsWith('/genres')) return new Response('', { status: 503 });
+    return json({ data: [{ ...manga, genres: [{ name: 'Hành động' }] }], meta: { totalPages: 1 } });
+  };
+  const result = await loadBrowseCatalog({ comicType: '', statuses: [], genres: ['Hành động'] });
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.data[0].genres, ['Hành động']);
+  assert.equal(requests[1], 'http://api.example.test/api/v1/mangas?limit=50&page=1');
+});
+
+test("browse reports controller failures rather than pretending there are no matches", async () => {
+  globalThis.fetch = async () => new Response('', { status: 503 });
+  const result = await loadBrowseCatalog({ comicType: 'manga', statuses: [], genres: [] });
+  assert.equal(result.error, 'API trả về lỗi 503.');
+  assert.deepEqual(result.data, []);
 });
 
 test("catalog retains Vietnamese descriptions and paragraph breaks", async () => {

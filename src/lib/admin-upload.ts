@@ -31,7 +31,7 @@ function send<T>(path: string, body: FormData, owner: string | undefined, option
     xhr.timeout = 200_000;
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) options.onProgress?.(Math.round(event.loaded / event.total * 100)); };
     xhr.onload = () => finish(readUploadResponse<T>(xhr.status, xhr.responseText, new Headers(xhr.getAllResponseHeaders().trim().split(/[\r\n]+/).filter(Boolean).map((line) => {
-      const separator = line.indexOf(":"); return [line.slice(0, separator), line.slice(separator + 1).trim()];
+      const separator = line.indexOf(":"); return [line.slice(0, separator), line.slice(separator + 1).trim()] as [string, string];
     }))));
     const interrupted = (code: string, error: string) => finish({ error, code, uncertain: true });
     xhr.onerror = () => interrupted("UPLOAD_NETWORK_ERROR", "Kết nối bị gián đoạn. Chưa xác nhận được kết quả upload.");

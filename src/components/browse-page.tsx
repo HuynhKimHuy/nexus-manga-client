@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -14,44 +14,65 @@ import {
   X,
 } from "lucide-react";
 import { isComicType } from "@/lib/comic-types.mjs";
+import { loadBrowseCatalog } from "@/lib/api";
 import { mangaHref, statusLabels, type Manga } from "@/lib/types";
 import { useCatalog } from "./providers";
-import { CatalogBoundary, Cover, EmptyState, MangaCard, Rating } from "./ui";
+import { Cover, EmptyState, MangaCard, PageSkeleton, Rating } from "./ui";
 import { Modal } from "./modal";
 import { ComicTypeStatus } from "./comic-types";
 
-export function BrowsePage() {
-  const params = useSearchParams();
-  const [view, setView] = useState<"grid" | "list">("grid");
-  return (
-    <BrowseContent key={params.toString()} view={view} setView={setView} />
-  );
-}
+const emptyMangas: Manga[] = [];
 
-function BrowseContent({
-  view,
-  setView,
-}: {
-  view: "grid" | "list";
-  setView: (value: "grid" | "list") => void;
-}) {
+export function BrowsePage() {
+  const [view, setView] = useState<"grid" | "list">("grid");
   const { mangas, comicTypes } = useCatalog();
-  const params = useSearchParams();
-  const router = useRouter();
-  const [search, setSearch] = useState(params.get("q") || "");
-  const [genres, setGenres] = useState<string[]>(params.getAll("genre"));
+  const urlParams = useSearchParams();
+  const urlKey = urlParams.toString();
+  const [navigation, setNavigation] = useState({ observed: urlKey, value: urlKey });
+  // Native history updates reach Next's hooks in a transition. Reflect clicks
+  // immediately in controlled inputs, then reconcile external navigation.
+  if (navigation.observed !== urlKey) {
+    setNavigation({ observed: urlKey, value: urlKey });
+  }
+  const params = useMemo(() => new URLSearchParams(navigation.value), [navigation.value]);
+  const committedSearch = params.get("q") || "";
+  const [searchState, setSearchState] = useState({ committed: committedSearch, draft: committedSearch });
+  const [composing, setComposing] = useState(false);
+  // Reconcile Back/Forward without remounting the input or mobile dialog.
+  if (searchState.committed !== committedSearch) {
+    setSearchState({ committed: committedSearch, draft: committedSearch });
+  }
+  const search = searchState.draft;
+  const setSearch = (draft: string) => setSearchState({ committed: committedSearch, draft });
   const selectedComicType = isComicType(params.get("comicType")) ? params.get("comicType")! : "";
-  const [comicType, setComicType] = useState(selectedComicType);
+  const comicType = selectedComicType;
   const comicTypeLabel = comicTypes.find((type) => type.value === selectedComicType)?.label;
-  const [statuses, setStatuses] = useState<string[]>(params.getAll("status"));
-  const [sort, setSort] = useState(params.get("sort") || "updated");
+  const sort = params.get("sort") || "updated";
   const [filtersOpen, setFiltersOpen] = useState(false);
   const selectedGenres = useMemo(() => params.getAll("genre"), [params]);
   const selectedStatuses = useMemo(() => params.getAll("status"), [params]);
+  const genres = selectedGenres;
+  const statuses = selectedStatuses;
   const query = params.get("q")?.trim().toLocaleLowerCase("vi") || "";
   const availableGenres = useMemo(() => [...new Set(mangas.flatMap((manga) => manga.genres))], [mangas]);
   const selectedSort = params.get("sort");
-  const results = useMemo(() => mangas
+  const [attempt, setAttempt] = useState(0);
+  const requestKey = JSON.stringify({ comicType, genres, statuses, q: committedSearch, attempt });
+  const [response, setResponse] = useState<{ key: string; data: Manga[]; error?: string } | null>(null);
+  const loading = response?.key !== requestKey;
+
+  useEffect(() => {
+    let cancelled = false;
+    loadBrowseCatalog(JSON.parse(requestKey))
+      .then((result) => { if (!cancelled) setResponse({ key: requestKey, ...result }); })
+      .catch(() => {
+        if (!cancelled) setResponse({ key: requestKey, data: [], error: "Không thể tải truyện. Vui lòng thử lại." });
+      });
+    return () => { cancelled = true; };
+  }, [requestKey]);
+
+  const candidates = response?.key === requestKey ? response.data : emptyMangas;
+  const results = useMemo(() => candidates
     .filter(
       (manga) =>
         (!query ||
@@ -70,7 +91,7 @@ function BrowseContent({
       if (selected === "views") return b.views - a.views;
       if (selected === "title") return a.title.localeCompare(b.title, "vi");
       return b.updatedAt.localeCompare(a.updatedAt);
-    }), [mangas, query, selectedGenres, selectedStatuses, selectedComicType, selectedSort]);
+    }), [candidates, query, selectedGenres, selectedStatuses, selectedComicType, selectedSort]);
   const totalPages = Math.ceil(results.length / 12);
   const currentPage = Math.min(
     Math.max(1, Math.floor(Number(params.get("page"))) || 1),
@@ -79,17 +100,50 @@ function BrowseContent({
   const shown = results.slice((currentPage - 1) * 12, currentPage * 12);
   const activeCount = selectedGenres.length + selectedStatuses.length + (selectedComicType ? 1 : 0);
 
-  function navigate(nextSort = sort) {
-    const next = new URLSearchParams();
-    if (search.trim()) next.set("q", search.trim());
-    genres.forEach((genre) => next.append("genre", genre));
-    statuses.forEach((status) => next.append("status", status));
-    if (comicType) next.set("comicType", comicType);
-    if (nextSort !== "updated") next.set("sort", nextSort);
-    router.push(`/browse${next.size ? `?${next.toString()}` : ""}`, {
-      scroll: false,
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navigate = useCallback((update: (next: URLSearchParams) => void) => {
+    if (searchTimer.current) clearTimeout(searchTimer.current);
+    // Read the synchronous URL so rapid selections compose before React renders.
+    const next = new URLSearchParams(window.location.search);
+    update(next);
+    next.delete("page");
+    const href = `/browse${next.size ? `?${next}` : ""}`;
+    if (href !== window.location.pathname + window.location.search) {
+      setNavigation({ observed: urlKey, value: next.toString() });
+      window.history.pushState(null, "", href);
+    }
+  }, [urlKey]);
+  const submitSearch = useCallback((value: string) => {
+    navigate((next) => {
+      if (value.trim()) next.set("q", value.trim());
+      else next.delete("q");
     });
-    setFiltersOpen(false);
+  }, [navigate]);
+
+  useEffect(() => {
+    if (composing || search.trim() === committedSearch) return;
+    searchTimer.current = setTimeout(() => submitSearch(search), 350);
+    return () => { if (searchTimer.current) clearTimeout(searchTimer.current); };
+  }, [search, committedSearch, composing, submitSearch]);
+
+  function reset() {
+    setSearch("");
+    navigate((next) => { [...next.keys()].forEach((key) => next.delete(key)); });
+    setAttempt((value) => value + 1);
+  }
+
+  function changeFilter(key: "genre" | "status" | "comicType" | "sort", value: string) {
+    navigate((next) => {
+      if (search.trim()) next.set("q", search.trim());
+      else next.delete("q");
+      if (key === "genre" || key === "status") {
+        const values = next.getAll(key);
+        const updated = values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+        next.delete(key);
+        updated.forEach((item) => next.append(key, item));
+      } else if (value && !(key === "sort" && value === "updated")) next.set(key, value);
+      else next.delete(key);
+    });
   }
 
   function pageHref(page: number) {
@@ -97,11 +151,6 @@ function BrowseContent({
     next.set("page", String(page));
     return `/browse?${next}`;
   }
-  const toggle = (values: string[], value: string) =>
-    values.includes(value)
-      ? values.filter((item) => item !== value)
-      : [...values, value];
-
   const filterForm = (
     <FilterFields
       mangas={mangas}
@@ -109,10 +158,9 @@ function BrowseContent({
       genres={genres}
       statuses={statuses}
       comicType={comicType}
-      onComicType={setComicType}
-      onGenre={(genre) => setGenres(toggle(genres, genre))}
-      onStatus={(status) => setStatuses(toggle(statuses, status))}
-      onApply={() => navigate()}
+      onComicType={(value) => changeFilter("comicType", value)}
+      onGenre={(value) => changeFilter("genre", value)}
+      onStatus={(value) => changeFilter("status", value)}
     />
   );
 
@@ -141,7 +189,7 @@ function BrowseContent({
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          navigate();
+          submitSearch(search);
         }}
       >
         <Search size={21} />
@@ -150,6 +198,8 @@ function BrowseContent({
           placeholder="Tên truyện, tác giả hoặc một thế giới bạn muốn khám phá..."
           value={search}
           onChange={(event) => setSearch(event.target.value)}
+          onCompositionStart={() => setComposing(true)}
+          onCompositionEnd={() => setComposing(false)}
         />
         {search && (
           <button
@@ -157,7 +207,7 @@ function BrowseContent({
             className="icon-button"
             title="Xóa từ khóa"
             aria-label="Xóa từ khóa"
-            onClick={() => setSearch("")}
+            onClick={() => { setSearch(""); submitSearch(""); }}
           >
             <X size={17} />
           </button>
@@ -176,23 +226,17 @@ function BrowseContent({
             </h2>
             <button
               className="text-button"
-              onClick={() => {
-                setGenres([]);
-                setStatuses([]);
-                setComicType("");
-                setSearch("");
-                router.push("/browse", { scroll: false });
-              }}
+              onClick={reset}
             >
               Đặt lại
             </button>
           </div>
           {filterForm}
         </aside>
-        <section className="browse-results" aria-label="Kết quả truyện">
+        <section className="browse-results" aria-label="Kết quả truyện" aria-busy={loading}>
           <div className="results-toolbar">
             <p>
-              <strong>{results.length}</strong> truyện
+              <span role="status" aria-live="polite">{loading ? "Đang tìm truyện…" : <><strong>{results.length}</strong> truyện</>}</span>
               {activeCount > 0 && (
                 <span className="filter-active-count">
                   {activeCount} bộ lọc
@@ -214,10 +258,7 @@ function BrowseContent({
                 <select
                   aria-label="Sắp xếp truyện"
                   value={sort}
-                  onChange={(event) => {
-                    setSort(event.target.value);
-                    navigate(event.target.value);
-                  }}
+                  onChange={(event) => changeFilter("sort", event.target.value)}
                 >
                   <option value="updated">Mới cập nhật</option>
                   <option value="views">Đọc nhiều nhất</option>
@@ -248,8 +289,9 @@ function BrowseContent({
               </div>
             </div>
           </div>
-          <CatalogBoundary>
-            {shown.length ? (
+          {loading ? <PageSkeleton count={6} /> : response?.error ? (
+            <EmptyState error title="Chưa thể tải truyện" description={response.error} action="Thử lại" onAction={() => setAttempt((value) => value + 1)} />
+          ) : shown.length ? (
               <div className={view === "grid" ? "browse-grid" : "result-list"}>
                 {shown.map((manga) =>
                   view === "grid" ? (
@@ -280,11 +322,10 @@ function BrowseContent({
                 title="Chưa tìm thấy câu chuyện phù hợp"
                 description="Thử một từ khóa khác hoặc bớt một vài bộ lọc nhé."
                 action="Xóa bộ lọc"
-                onAction={() => router.push("/browse")}
+                onAction={reset}
               />
             )}
-          </CatalogBoundary>
-          {totalPages > 1 && (
+          {!loading && !response?.error && totalPages > 1 && (
             <nav className="pagination" aria-label="Phân trang">
               {currentPage > 1 && (
                 <Link
@@ -322,6 +363,7 @@ function BrowseContent({
       </div>
       {filtersOpen && (
         <Modal title="Bộ lọc truyện" onClose={() => setFiltersOpen(false)}>
+          <button className="text-button" onClick={reset}>Đặt lại</button>
           {filterForm}
         </Modal>
       )}
@@ -338,7 +380,6 @@ function FilterFields({
   onComicType,
   onGenre,
   onStatus,
-  onApply,
 }: {
   mangas: Manga[];
   availableGenres: string[];
@@ -348,23 +389,17 @@ function FilterFields({
   onComicType: (value: string) => void;
   onGenre: (genre: string) => void;
   onStatus: (status: string) => void;
-  onApply: () => void;
 }) {
   const { comicTypes } = useCatalog();
+  const comicTypeGroup = useId();
   return (
-    <form
-      className="filter-fields"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onApply();
-      }}
-    >
+    <div className="filter-fields">
       <fieldset>
         <legend>Loại truyện</legend>
         <ComicTypeStatus />
-        <label className="checkbox-label"><input type="radio" name="comicType" value="" checked={!comicType} onChange={() => onComicType("")} /><span>Tất cả</span></label>
+        <label className="checkbox-label"><input type="radio" name={comicTypeGroup} value="" checked={!comicType} onChange={() => onComicType("")} /><span>Tất cả</span></label>
         {comicTypes.map(({value, label}) => (
-          <label className="checkbox-label" key={value}><input type="radio" name="comicType" value={value} checked={comicType === value} onChange={() => onComicType(value)} /><span>{label}</span><span className="filter-count">{mangas.filter((manga) => manga.comicType === value).length}</span></label>
+          <label className="checkbox-label" key={value}><input type="radio" name={comicTypeGroup} value={value} checked={comicType === value} onChange={() => onComicType(value)} /><span>{label}</span><span className="filter-count">{mangas.filter((manga) => manga.comicType === value).length}</span></label>
         ))}
       </fieldset>
       <fieldset>
@@ -398,10 +433,6 @@ function FilterFields({
           ))}
         </fieldset>
       )}
-      <button className="button primary apply-filters" type="submit">
-        Áp dụng bộ lọc
-        <ArrowRight size={15} />
-      </button>
-    </form>
+    </div>
   );
 }

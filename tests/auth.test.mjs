@@ -59,7 +59,8 @@ test("every admin entry point denies anonymous requests even with a forged acces
   values.set("nexus-manga:access", token);
   globalThis.fetch = () => assert.fail("Anonymous requests must never reach the backend");
   const calls = [
-    () => adminModule.loadAdminUsers(), () => adminModule.loadAdminCatalog(), () => adminModule.saveAdminManga(null, mangaForm()),
+    () => adminModule.loadAdminManga(mangaId), () => adminModule.loadAdminGenres(),
+    () => adminModule.loadAdminUsers(), () => adminModule.loadAdminCatalog(), () => adminModule.loadAdminMangas({ comicType: '', statuses: [], genres: [] }), () => adminModule.saveAdminManga(null, mangaForm()),
     () => adminModule.saveAdminComicType(mangaId, "manga"),
     () => upload(`mangas/${mangaId}/cover`, new FormData()), () => adminModule.saveAdminGenre(null, new FormData()),
     () => adminModule.loadAdminChapters(mangaId), () => adminModule.saveAdminChapter(mangaId, null, new FormData()),
@@ -73,9 +74,51 @@ test("a reader cannot read admin lists or mutate content", async () => {
   session("USER", () => assert.fail("Non-admin must not access content endpoints"));
   assert.match((await adminModule.loadAdminUsers()).error, /quản trị viên/);
   assert.match((await adminModule.loadAdminCatalog()).error, /quản trị viên/);
+  assert.match((await adminModule.loadAdminManga(mangaId)).error, /quản trị viên/);
+  assert.match((await adminModule.loadAdminGenres()).error, /quản trị viên/);
+  assert.match((await adminModule.loadAdminMangas({ comicType: '', statuses: [], genres: [] })).error, /quản trị viên/);
   assert.match((await adminModule.loadAdminUser(mangaId)).error, /quản trị viên/);
   assert.match((await adminModule.deleteAdminRecord("manga", mangaId)).error, /quản trị viên/);
   assert.match((await adminModule.saveAdminComicType(mangaId, "manga")).error, /quản trị viên/);
+});
+
+test("admin manga filters use the existing authenticated controller and read all candidate pages", async () => {
+  const requests = [];
+  session("ADMIN", (url, config) => {
+    const parsed = new URL(url);
+    requests.push(parsed);
+    assert.equal(config.method, 'GET');
+    assert.equal(parsed.pathname, '/api/v1/mangas');
+    return Response.json({ data: [{ id: parsed.searchParams.get('page') }], meta: { totalPages: 2 } });
+  });
+  const result = await adminModule.loadAdminMangas({ comicType: 'manhwa', statuses: ['completed'], genres: ['action', 'adventure'] });
+  assert.deepEqual(result.data.map((item) => item.id), ['1', '2']);
+  for (const [index, url] of requests.entries()) {
+    assert.deepEqual(Object.fromEntries(url.searchParams), { comicType: 'manhwa', status: 'completed', genre: 'action', limit: '50', page: String(index + 1) });
+  }
+  assert.equal(requests.length, 2);
+});
+
+test("admin manga filters reject invalid filters without accessing the catalog", async () => {
+  session("ADMIN", () => assert.fail('Invalid filters must not reach the catalog'));
+  assert.match((await adminModule.loadAdminMangas({ comicType: '', statuses: ['bad'], genres: [] })).error, /Bộ lọc truyện không hợp lệ/);
+});
+
+test("admin detail and genres use existing authenticated endpoints without loading the whole catalog", async () => {
+  const requests = [];
+  const manga = { id: mangaId, title: 'Ánh trăng', artist: 'Hải Nam', genres: [] };
+  session("ADMIN", (url) => {
+    requests.push(new URL(url).pathname);
+    return json(url.endsWith('/genres') ? [] : manga);
+  });
+  assert.deepEqual((await adminModule.loadAdminManga(mangaId)).data, manga);
+  assert.deepEqual((await adminModule.loadAdminGenres()).data, []);
+  assert.deepEqual(requests, [`/api/v1/mangas/${mangaId}`, '/api/v1/genres']);
+});
+
+test("invalid manga IDs and IDs containing path separators never reach the detail endpoint", async () => {
+  session("ADMIN", () => assert.fail('Invalid identifiers must not access content endpoints'));
+  for (const value of ['bad', '../genres', `${mangaId}/chapters`]) assert.match((await adminModule.loadAdminManga(value)).error, /Mã dữ liệu không hợp lệ/);
 });
 
 test("admin user lookup reads only existing detail and profile endpoints", async () => {

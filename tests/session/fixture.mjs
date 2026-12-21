@@ -54,6 +54,7 @@ export async function backendFixture({ ttl = 60 } = {}) {
     const session = sessions.get(claims?.sid);
     if (!session || session.revoked || claims.exp <= Date.now()/1000) return json(401, { error: { code: 'UNAUTHORIZED' } });
     if (pathname.includes('/users/')) return json(200, { data: session.user });
+    if (req.method === 'GET' && pathname.endsWith(`/mangas/${manga.id}`)) return json(200, { data: manga });
     if (req.method === 'GET' && pathname.endsWith('/chapters')) return json(200, { data: [...writes.values()], meta: { totalPages: 1 } });
     if (req.method === 'POST') {
       // Test contract: authorization is rejected before the write handler runs.

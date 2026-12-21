@@ -3,7 +3,7 @@
 .expanded { width: min(720px, calc(100vw - 32px)); display: flex; flex-direction: column; flex-shrink: 1; min-height: 0; }
 .header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--soft); flex-shrink: 0; }
 .toggle { display: flex; align-items: center; gap: 12px; text-align: left; flex: 1; min-width: 0; padding: 6px 0; }
-.toggle > svg { flex-shrink: 0; color: var(--anime-accent, #7050d9); }
+.toggle > svg { flex-shrink: 0; color: var(--anime-accent, #536d86); }
 .toggle > span { display: grid; gap: 5px; flex: 1; min-width: 0; }
 .toggle strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
 .toggle small { font-size: 11px; color: var(--theme-muted); line-height: 1.5; }
@@ -11,8 +11,24 @@
 .body[hidden] { display: none; }
 .tip { display: flex; align-items: center; gap: 16px; justify-content: space-between; padding: 12px 24px; border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.7; color: var(--theme-muted); }
 .tip button { white-space: nowrap; }
-.progress { display: block; width: 100%; height: 4px; border: 0; accent-color: var(--anime-accent, #7050d9); flex-shrink: 0; }
+.progress { display: block; width: 100%; height: 4px; border: 0; accent-color: var(--anime-accent, #536d86); flex-shrink: 0; }
 .progress::-webkit-progress-bar { background: var(--line); }
-.progress::-webkit-progress-value { background: var(--anime-accent, #7050d9); }
-.toggle:focus-visible { outline: 2px solid var(--anime-accent, #7050d9); outline-offset: 3px; border-radius: 4px; }
+.progress::-webkit-progress-value { background: var(--anime-accent, #536d86); }
+.toggle:focus-visible { outline: 2px solid var(--anime-accent, #536d86); outline-offset: 3px; border-radius: 4px; }
 @media (max-width: 600px) { .workspace { right: 12px; bottom: 12px; max-height: calc(100dvh - 80px); } .window, .expanded { width: calc(100vw - 24px); } .tip { padding: 12px 18px; } }
+
+.workspace { --anime-accent: #536d86; --anime-tint: #e8eef4; }
+.workspace :global(.button.primary) { background: #536d86; color: #fff; border-color: #425b73; border-radius: 8px; }
+.workspace :global(.button.primary:hover) { background: #425b73; }
+:global([data-theme="dark"]) .workspace { --anime-accent: #a8c1d7; --anime-tint: #2b3e50; }
+.pageJob { position: relative; flex-shrink: 0; width: min(360px, calc(100vw - 32px)); pointer-events: auto; padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--theme-surface, #fff); box-shadow: 0 6px 25px #0002; }
+.pageJob > div { display: flex; align-items: start; gap: 9px; padding-right: 20px; }
+.pageJob strong { font-size: 12px; }
+.pageJob small { display: block; font-size: 11px; color: var(--theme-muted); margin-top: 5px; }
+.pageJob > button:last-child { margin-top: 8px; font-size: 11px; }
+.pageJob > :global(.icon-button) { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; }
+.pageJob progress { width: 100%; height: 4px; margin-top: 10px; accent-color: #536d86; }
+.queueSummary { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; border: 1px solid var(--line); border-radius: 11px; padding: 18px; background: var(--theme-surface, #fff); font-size: 12px; }
+.queueSummary > span { color: var(--theme-muted); }
+.queueSummary > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.queueSummary button, .queueSummary a { padding: 6px 9px; border-radius: 6px; background: var(--soft); color: var(--anime-accent); font-size: 11px; }

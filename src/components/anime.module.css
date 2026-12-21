@@ -1,42 +1,45 @@
 .theme {
-  --background: #f6f6fc;
-  --foreground: #243049;
-  --line: #dce0ee;
-  --soft: #eef0fa;
+  --brand-primary: #536d86;
+  --brand-primary-hover: #425b73;
+  --brand-primary-ink: #fff;
+  --background: #f7f8fa;
+  --foreground: #26313c;
+  --line: #dce2e8;
+  --soft: #eef2f6;
   --anime-panel: #fff;
-  --anime-ink: #2b3650;
-  --anime-edge: #c7cde0;
-  --anime-accent: #7050d9;
-  --anime-accent-hover: #5c3bbf;
-  --anime-tint: #efebff;
-  --anime-cyan: #078bab;
-  --anime-dots: #d7d9ed;
-  --anime-muted: #69738a;
+  --anime-ink: #26313c;
+  --anime-edge: #cbd5df;
+  --anime-accent: #536d86;
+  --anime-accent-hover: #425b73;
+  --anime-tint: #e8eef4;
+  --anime-cyan: #8da4b8;
+  --anime-dots: #dce4ec;
+  --anime-muted: #65717e;
   --theme-surface: #fff;
-  --theme-hover: #edf0fa;
-  --theme-ink: #243049;
-  --theme-muted: #69738a;
-  --theme-border: #dce0ee;
+  --theme-hover: #edf2f6;
+  --theme-ink: #26313c;
+  --theme-muted: #65717e;
+  --theme-border: #dce2e8;
 }
 :global([data-theme="dark"]) .theme {
-  --background: #101522;
-  --foreground: #ebedf8;
-  --line: #303b54;
-  --soft: #1e263b;
-  --anime-panel: #192133;
-  --anime-ink: #7283aa;
-  --anime-edge: #080c16;
-  --anime-accent: #b29aff;
-  --anime-accent-hover: #c7b5ff;
-  --anime-tint: #30264c;
-  --anime-cyan: #68d8ed;
-  --anime-dots: #30344e;
-  --anime-muted: #abb5cd;
-  --theme-surface: #192133;
-  --theme-hover: #26314a;
-  --theme-ink: #ebedf8;
-  --theme-muted: #abb5cd;
-  --theme-border: #303b54;
+  --background: #141c25;
+  --foreground: #e7edf3;
+  --line: #344250;
+  --soft: #202c38;
+  --anime-panel: #1c2834;
+  --anime-ink: #8395a7;
+  --anime-edge: #0b131c;
+  --anime-accent: #a8c1d7;
+  --anime-accent-hover: #c8daea;
+  --anime-tint: #2b3e50;
+  --anime-cyan: #8daac4;
+  --anime-dots: #34495c;
+  --anime-muted: #a9b7c5;
+  --theme-surface: #1c2834;
+  --theme-hover: #2a3a49;
+  --theme-ink: #e7edf3;
+  --theme-muted: #a9b7c5;
+  --theme-border: #344250;
 }
 
 .theme :global(.site-header) { border-bottom: 1px solid var(--line); }
@@ -86,7 +89,7 @@
   padding: 4px 8px;
   font-size: 8px;
   color: #fff;
-  background: #c7356a;
+  background: #536d86;
   border: 1px solid #ffffff70;
   border-radius: 3px;
   transform: rotate(-4deg);
@@ -124,8 +127,8 @@
   font-weight: 700;
   transition: background .18s, box-shadow .18s, transform .18s;
 }
-.theme :global(.button.primary) { color: #fff; background: #7050d9; border-color: #5032ad; }
-.theme :global(.button.primary:hover:not(:disabled)) { background: #5c3bbf; box-shadow: 3px 4px 0 var(--anime-edge); }
+.theme :global(.button.primary) { color: var(--brand-primary-ink); background: var(--brand-primary); border-color: #425b73; }
+.theme :global(.button.primary:hover:not(:disabled)) { background: var(--brand-primary-hover); box-shadow: 3px 4px 0 var(--anime-edge); }
 .theme :global(.button.secondary), .theme :global(.button.following) { background: var(--anime-panel); border-color: var(--anime-ink); }
 .theme :global(.button.following) { color: var(--anime-accent); background: var(--anime-tint); }
 .theme :global(.button:active:not(:disabled)) { transform: translate(2px, 2px); box-shadow: 0 1px 0 var(--anime-edge); }
@@ -153,7 +156,7 @@
   box-shadow: 2px 2px 0 var(--anime-edge);
 }
 .theme :global(.form-field input:focus), .theme :global(.form-field textarea:focus), .theme :global(.mr-preferences select:focus) { border-color: var(--anime-accent); outline-color: var(--anime-accent); }
-.theme :global(input[type="checkbox"]), .theme :global(input[type="range"]) { accent-color: #7050d9; }
+.theme :global(input[type="radio"]), .theme :global(input[type="checkbox"]), .theme :global(input[type="range"]) { accent-color: var(--anime-accent); }
 .theme :global(.sort-select) { padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--anime-panel); }
 .theme :global(.sort-select select) { max-width: 145px; color: var(--foreground); }
 .theme :global(.sort-select option) { background: var(--anime-panel); color: var(--foreground); }
@@ -189,7 +192,7 @@
 .theme :global(.rank-number) { font-weight: 800; font-style: italic; color: var(--anime-muted); }
 .theme :global(.rank-1) { color: var(--anime-accent); }
 .theme :global(.rank-2) { color: var(--anime-cyan); }
-.theme :global(.rank-3) { color: #ca6892; }
+.theme :global(.rank-3) { color: #a87940; }
 .theme :global(.status-badge), .theme :global(.detail-genres a), .theme :global(.genre-links a) { color: var(--anime-accent); background: var(--anime-tint); border: 1px solid var(--line); border-radius: 6px; font-weight: 600; }
 .theme :global(.profile-stat > svg:first-child) { color: var(--anime-accent); }
 .theme :global(.profile-stat:hover) { border-color: var(--anime-accent); }
@@ -246,3 +249,7 @@
   .theme :global(.catalog-count) { flex-shrink: 0; min-width: 48px; }
   .theme :global(.catalog-count > span) { white-space: nowrap; font-size: 9px; }
 }
+
+.theme :global(:focus-visible) { outline-color: var(--anime-accent); }
+.theme :global(.pagination > a.active) { background: var(--brand-primary); color: var(--brand-primary-ink); }
+.theme :global(.text-button:hover) { color: var(--anime-accent); }

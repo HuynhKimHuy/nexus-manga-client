@@ -1,7 +1,8 @@
 "use server";
 
 import type { Chapter, ComicTypeOption, Manga, MangaStatus } from "./types";
-import { normalizeComicType } from "./comic-types.mjs";
+import { isComicType, normalizeComicType } from "./comic-types.mjs";
+import { statusLabels } from "./types.ts";
 import { parseComicTypes } from "./comic-type-groups.mjs";
 import { apiBase } from "./api-base.mjs";
 
@@ -72,8 +73,38 @@ export async function loadCatalog(): Promise<{
   data: Manga[];
   error?: string;
 }> {
+  return fetchCatalog("/mangas");
+}
+
+// The existing controller accepts one status and one genre slug. Broaden the
+// candidate set for multi-selects; the browse page applies the remaining rules.
+export async function loadBrowseCatalog(filters: {
+  comicType: string;
+  statuses: string[];
+  genres: string[];
+}): Promise<{ data: Manga[]; error?: string }> {
+  const query = new URLSearchParams();
+  if (isComicType(filters.comicType)) query.set("comicType", filters.comicType);
+  if (filters.statuses.length === 1 && Object.hasOwn(statusLabels, filters.statuses[0])) {
+    query.set("status", filters.statuses[0]);
+  }
+  if (filters.genres.length) {
+    try {
+      const response = await get<{ data: { name: string; slug: string }[] }>("/genres");
+      const genre = response.data.find((item) => filters.genres.includes(item.name));
+      if (genre) query.set("genre", genre.slug);
+    } catch {
+      // Metadata failure must not prevent filtering by the catalog's genre names.
+    }
+  }
+  // Backend search only matches titles. Keep author search on the full candidate
+  // set so that the existing title/author search continues to work.
+  return fetchCatalog(`/mangas${query.size ? `?${query}` : ""}`);
+}
+
+async function fetchCatalog(path: string): Promise<{ data: Manga[]; error?: string }> {
   try {
-    const records = await allPages<ApiManga>("/mangas");
+    const records = await allPages<ApiManga>(path);
     return {
       data: records.map((item) => ({
         id: item.id,

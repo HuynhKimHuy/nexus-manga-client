@@ -17,12 +17,14 @@ const message = (error: unknown) => error instanceof Error ? error.message : "Kh
 function Alert({ error }: { error: string }) { return error ? <p className={styles.error} role="alert">{error}</p> : null; }
 function Submit({ busy, label }: { busy: boolean; label: string }) { return <button type="submit" className="button primary" disabled={busy}>{busy ? "Đang xử lý…" : label}</button>; }
 
-export function ChapterManager({ manga, onChanged, onImportBusyChange, onProgress }: { manga: AdminManga; onChanged: () => void; onImportBusyChange: (busy: boolean) => void; onProgress: (progress: UploadProgress) => void }) {
-  const [importing, setImporting] = useState(false);
+export type ChapterWorkspaceTarget = { kind: "new" | "import" } | { kind: "edit" | "pages"; chapter: AdminChapter };
+
+export function ChapterManager({ manga, onChanged, onImportBusyChange, onProgress, initialTarget }: { manga: AdminManga; onChanged: () => void; onImportBusyChange: (busy: boolean) => void; onProgress: (progress: UploadProgress) => void; initialTarget?: ChapterWorkspaceTarget }) {
+  const [importing, setImporting] = useState(initialTarget?.kind === "import");
   const loader = useCallback(() => loadAdminChapters(manga.id), [manga.id]);
   const { data: chapters, loading, error, setError, reload } = useAdminData<AdminChapter[]>(loader, []);
-  const [editing, setEditing] = useState<AdminChapter | "new" | null>(null);
-  const [pages, setPages] = useState<AdminChapter | null>(null);
+  const [editing, setEditing] = useState<AdminChapter | "new" | null>(initialTarget?.kind === "new" ? "new" : initialTarget?.kind === "edit" ? initialTarget.chapter : null);
+  const [pages, setPages] = useState<AdminChapter | null>(initialTarget?.kind === "pages" ? initialTarget.chapter : null);
   const [deletion, setDeletion] = useState<AdminChapter | null>(null); const [busy, setBusy] = useState(false);
   async function remove() {
     if (!deletion) return; setBusy(true); onImportBusyChange(true); setError("");

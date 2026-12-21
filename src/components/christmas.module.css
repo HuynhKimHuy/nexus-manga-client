@@ -10,11 +10,11 @@
 
 .shell :global(.site-header) { background: var(--background); }
 .shell :global(.desktop-nav > a.active) { color: var(--theme-ink, #244e3d); }
-.shell :global(.desktop-nav > a.active)::after { background: #ba2537; }
+.shell :global(.desktop-nav > a.active)::after { background: var(--anime-accent, #536d86); }
 .shell :global(.header-search) { background: var(--theme-surface, #f4f1e9); border-color: var(--theme-border, #e9e4d8); }
-.shell :global(.button.primary) { background: #244e3d; border-color: #244e3d; }
-.shell :global(.button.primary:hover:not(:disabled)) { background: #35664f; }
-.shell :global(.card-label) { background: #8e343b; color: #fff; }
+.shell :global(.button.primary) { background: var(--brand-primary, #536d86); border-color: #425b73; color: var(--brand-primary-ink, #fff); }
+.shell :global(.button.primary:hover:not(:disabled)) { background: var(--brand-primary-hover, #425b73); }
+.shell :global(.card-label) { background: #536d86; color: #fff; }
 .shell :global(.continue-strip) { background: var(--theme-surface, #eef3eb); border-color: var(--theme-border, #dce6d8); }
 .shell :global(.genre-section) { background: var(--theme-surface, #f1f3e9); border-color: var(--theme-border, #e1e6d6); }
 .shell :global(.site-footer) { background: var(--theme-surface, #f5f2e9); border-color: var(--theme-border, #e7e1d4); }
@@ -41,9 +41,9 @@
   position: relative;
   align-items: center;
   height: 40px;
-  color: #fff;
-  background: #bb1830;
-  border-bottom: 1px solid #a71128;
+  color: var(--brand-primary-ink, #fff);
+  background: var(--brand-primary, #536d86);
+  border-bottom: 1px solid #425b73;
 }
 .marquee { overflow: hidden; flex: 1; min-width: 0; mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .track {
@@ -63,9 +63,9 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.christmasIcon { color: #fff; }
-.greetingItem:nth-child(even) .christmasIcon { color: #fff; }
-.greetingSnowflake { color: #ffe0a3; }
+.christmasIcon { color: currentColor; }
+.greetingItem:nth-child(even) .christmasIcon { color: currentColor; }
+.greetingSnowflake { color: #dbe6ef; }
 .paused { animation-play-state: paused; }
 .motionButton {
   display: grid;
@@ -126,13 +126,9 @@
   .greetingSnowflake { display: none; }
 }
 
-.logoDark { display: none; }
-:global([data-theme="dark"]) .logoLight { display: none; }
-:global([data-theme="dark"]) .logoDark { display: block; }
-
 .shell :global(.card-art .cover) { transition: box-shadow .25s ease; }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .shell :global(.manga-card:hover .cover) { box-shadow: 0 10px 24px #0284c72b; }
+  .shell :global(.manga-card:hover .cover) { box-shadow: 0 10px 24px #8daac42b; }
 }
 
 /* Preserve each animation's position while the page or decoration is hidden. */
