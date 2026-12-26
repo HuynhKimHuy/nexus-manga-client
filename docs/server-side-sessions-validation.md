@@ -1,4 +1,61 @@
-# Validation record — 2026-12-18
+# Stateless RS256 validation and local 503 fix — 2026-12-26
+
+## Actual cause
+
+`/auth/login` succeeded at the existing local Nest backend. The BFF then encrypted both credentials and inserted its own session. The configured local `nexus_bff_sessions` database had only migration 001, whose `backend_session_id` column was still NOT NULL. A diagnostic INSERT inside a transaction that was always rolled back reproduced PostgreSQL SQLSTATE `23502`, table `bff_session.sessions`, column `backend_session_id`. `SessionService.create` had hidden that exception behind `SessionCreationFailed`.
+
+The runtime database connection and INSERT/DELETE privileges were valid. The configured encryption key was valid base64 for 32 bytes, and the browser test confirmed encryption/decryption with it. `NEXUS_SESSION_MIGRATION_URL` was unset, so preparing migration 002 in the previous change had not updated the running local schema.
+
+Migration 002 was applied through the database owner to the dedicated local BFF database with an explicit database guard and transaction/advisory lock. It only removed NOT NULL from the legacy column and recorded version 2. Existing session row count was **1 before and 1 after**. No table was dropped, no existing data deleted, and no backend source, backend session tables, production service or deployment was changed.
+
+## Container login regression and resolution
+
+The running local `nexus-manga-client-web-1` container still used image `93966f6b...`, while the rebuilt production tag pointed to `cf48bb6c...`. Inspection of the running bundle confirmed legacy `.sid` reads, no `tokenUse` validation, no new schema diagnostics and no migration 002. Its health endpoint returned 200 because the database SELECT worked; this did not establish compatibility with the new JWT contract. Both PostgreSQL and backend were reachable from the container.
+
+The browser test against that existing container reproduced the login failure. Recreating only the local FE service with the new image fixed it; the exact same browser test then passed login, same-token/fixed-expiry refresh and logout through the running container. Docker health is healthy, the container image ID matches the built tag, and auth logs report `SessionCreated`, `RefreshSucceeded` and `SessionDeleted`. Backend/DB services and existing data were not restarted or changed.
+
+The local-only command used to replace the FE container was:
+
+```bash
+docker compose --env-file .env --env-file .env.local -f compose.yaml -f compose.host.yaml up -d --no-deps --force-recreate --wait web
+```
+
+To test an already running local FE container instead of spawning a separate Next process:
+
+```bash
+NEXUS_LOCAL_SESSION_E2E=1 NEXUS_LOCAL_SESSION_EXTERNAL=1 NEXUS_LOCAL_SESSION_ORIGIN=http://localhost:3001 npm run test:session:local
+```
+
+Building an image does not replace containers that are already running. After replacement, reload open browser tabs before submitting a form so they load the new Server Action references.
+
+## Verification
+
+| Check | Result |
+| --- | --- |
+| `npm test` | 105 passed, including readiness regression for legacy NOT NULL |
+| `npm run test:session:stateless` | 11 passed; includes safe reporting of the real 23502 failure |
+| `npm run session:health` | Ready against the configured local PostgreSQL store after migration |
+| Local browser E2E | Passed: Chromium -> built production Next -> existing local RS256 Nest -> local BFF PostgreSQL |
+| `npm run typecheck` | Passed |
+| `npm run lint` | Passed |
+| `npm run build` | Passed |
+| `git diff --check` | Passed |
+
+The real local E2E registers a new test account through the local backend API and signs in through the actual Next login UI. It confirms an opaque Secure/HttpOnly/Lax cookie, an encrypted BFF session whose legacy backend ID is NULL, RS256 access claims without `sid`, and an exact match between persisted session expiry and refresh JWT `exp`. It ages only that new BFF session's refresh-preflight timestamp to trigger the real backend refresh immediately; it does not wait for the production access TTL to expire. Refresh preserves the original JWT, session cookie and deadline. Logout removes the test BFF row and browser cookie. JWTs/passwords are absent from browser storage, action responses and captured server logs. Existing BFF rows are untouched; the backend test account is retained rather than deleting backend data.
+
+Run explicitly on loopback services with the configured dedicated BFF store:
+
+```bash
+NEXUS_LOCAL_SESSION_E2E=1 npm run test:session:local
+```
+
+The broader PostgreSQL/browser suites with bulk database cleanup were not run. The local E2E never truncates a table and only deletes its own newly created BFF session. Older encrypted sessions still require login again because encryption AAD no longer includes backend `sid`.
+
+---
+
+# Historical validation record — 2026-12-18
+
+This record covers the previous stateful backend. It does not establish compatibility with the stateless RS256 backend introduced later. Current contract and validation instructions are in [server-side-sessions.md](server-side-sessions.md).
 
 Frontend branch: `feat/server-side-session`, based on `7ca6fa9`. The implementation and validation are recorded on this branch. Backend source and its pre-existing uncommitted upload/diagnostics changes are preserved. No VPS connection, production migration or deployment occurred.
 

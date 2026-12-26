@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -14,6 +14,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import pg from 'pg';
 import { chromium } from 'playwright';
 
+const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 const run = promisify(execFile);
 const origin = 'http://127.0.0.1:3128';
 const api = 'http://127.0.0.1:3196/api/v1';
@@ -51,7 +52,7 @@ function start(args, env, cwd) {
 }
 const baseEnv = () => ({ ...process.env, NODE_ENV: 'test', PORT: '3196', POSTGRES_HOST: new URL(adminUrl).hostname,
   POSTGRES_PORT: new URL(adminUrl).port || '5432', POSTGRES_DB: 'bff_full_api_test', POSTGRES_USER: decodeURIComponent(new URL(adminUrl).username),
-  POSTGRES_PASSWORD: decodeURIComponent(new URL(adminUrl).password), JWT_ACCESS_SECRET: 'full-stack-test-only-key-at-least-32-characters',
+  POSTGRES_PASSWORD: decodeURIComponent(new URL(adminUrl).password), JWT_ACCESS_PRIVATE_KEY_BASE64: Buffer.from(privateKey).toString('base64'), JWT_ACCESS_PUBLIC_KEY_BASE64: Buffer.from(publicKey).toString('base64'),
   JWT_ACCESS_EXPIRES_IN: '2', JWT_REFRESH_EXPIRES_IN: '3600', R2_ACCESS_KEY_ID: 'full-stack-test-key', R2_SECRET_ACCESS_KEY: 'full-stack-test-secret', R2_BUCKET_NAME: 'test-bucket' });
 async function register(label) {
   const email = `full-${label}-${randomUUID()}@example.test`;
@@ -76,7 +77,7 @@ before(async () => {
       const chunks = []; for await (const chunk of request) chunks.push(chunk);
       objects.set(request.url.split("?")[0], Buffer.concat(chunks)); puts++;
       // Revoke while chapter 2 is already authorized; its write completes, chapter 3 must stop.
-      if (puts === 4 && revokeAfterSecond) await apiDb.query('UPDATE tbl_user_sessions SET revoked_at=clock_timestamp() WHERE user_id=$1', [accountA.id]);
+      if (puts === 4 && revokeAfterSecond) await storeDb.query("UPDATE bff_session.sessions SET refresh_state='invalid',access_token=NULL,refresh_token=NULL,failure_reason='TestSessionExpired' WHERE user_id=$1", [accountA.id]);
       await delay(storageDelay);
       response.writeHead(200, { ETag: '"test-etag"' }); return response.end();
     }

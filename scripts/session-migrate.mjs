@@ -1,5 +1,9 @@
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import nextEnv from "@next/env";
+import { sessionStoreFailure } from "../src/lib/session/store-diagnostics.mjs";
+
+nextEnv.loadEnvConfig(process.cwd(), process.env.NODE_ENV !== "production", { info() {}, error() {} });
 
 const direction = process.argv[2] ?? "up";
 if (!["up", "down"].includes(direction)) throw new Error("Use session-migrate.mjs up|down");
@@ -15,10 +19,14 @@ try {
   if (db.name === 'nexus_manga_import' || db.users || db.mangas) throw new Error("Use a separate BFF database, never the manga database");
   await client.query(`CREATE TABLE IF NOT EXISTS public.bff_schema_migrations
     (version integer PRIMARY KEY, installed_at timestamptz NOT NULL DEFAULT clock_timestamp())`);
-  const installed = (await client.query("SELECT version FROM public.bff_schema_migrations WHERE version=1")).rowCount > 0;
-  if (installed !== (direction === "up")) {
-    await client.query(await readFile(new URL(`../migrations/session/001.${direction}.sql`, import.meta.url), "utf8"));
-    await client.query(direction === "up" ? "INSERT INTO public.bff_schema_migrations(version) VALUES (1)" : "DELETE FROM public.bff_schema_migrations WHERE version=1");
+  const versions = direction === "up" ? [1, 2] : [2, 1];
+  for (const version of versions) {
+    const installed = (await client.query("SELECT version FROM public.bff_schema_migrations WHERE version=$1", [version])).rowCount > 0;
+    if (installed !== (direction === "up")) {
+      const name = String(version).padStart(3, "0");
+      await client.query(await readFile(new URL(`../migrations/session/${name}.${direction}.sql`, import.meta.url), "utf8"));
+      await client.query(direction === "up" ? "INSERT INTO public.bff_schema_migrations(version) VALUES ($1)" : "DELETE FROM public.bff_schema_migrations WHERE version=$1", [version]);
+    }
   }
   if (direction === "up") {
     // Provision the fixed runtime role separately; this runner never creates or logs a password.
@@ -28,8 +36,8 @@ try {
   }
   await client.query("COMMIT");
   console.info(`BFF session migration ${direction} complete`);
-} catch {
+} catch (error) {
   await client.query("ROLLBACK").catch(() => {});
-  console.error("BFF session migration failed; transaction rolled back. Check database availability, owner privileges and dedicated database configuration.");
+  console.error(`BFF session migration failed (${sessionStoreFailure(error)}); transaction rolled back. Check database availability, owner privileges and dedicated database configuration.`);
   process.exitCode = 1;
 } finally { await client.end().catch(() => {}); }

@@ -17,7 +17,9 @@
     "session:rollback": "node scripts/session-migrate.mjs down",
     "session:health": "node scripts/session-health.mjs",
     "test:session": "node --conditions=react-server --test tests/session/*.test.mjs",
+    "test:session:stateless": "node --conditions=react-server --test --test-isolation=none tests/session/stateless.test.mjs",
     "test:session:backend": "node --conditions=react-server --test tests/session/backend.e2e.mjs",
+    "test:session:local": "node --conditions=react-server --test tests/browser/local-session.e2e.mjs",
     "test:e2e:full": "node --test tests/browser/full-stack.e2e.mjs"
   },
   "dependencies": {

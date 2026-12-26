@@ -21,9 +21,9 @@ export async function tokenRequest(path: string, body: object, requestId: string
 export function accessClaims(token: string) {
   const claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString());
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuid.test(claims.sub) || !uuid.test(claims.sid) || !Number.isSafeInteger(claims.exp) || claims.exp * 1000 <= Date.now()) throw new Error("Invalid access credential response");
+  if (!uuid.test(claims.sub) || claims.tokenUse !== "access" || !Number.isSafeInteger(claims.iat) || claims.iat < 0 || claims.iat >= claims.exp || !Number.isSafeInteger(claims.exp) || claims.exp * 1000 <= Date.now()) throw new Error("Invalid access credential response");
   // Used only on responses from the trusted backend; the backend verifies JWTs on every protected request.
-  return { userId: claims.sub as string, sessionId: claims.sid as string, expires: new Date(claims.exp * 1000), refreshAt: new Date(claims.exp * 1000 - Math.min(30000, Math.max(0, (claims.exp - (Number.isSafeInteger(claims.iat) ? claims.iat : claims.exp - 60)) * 200))) };
+  return { userId: claims.sub as string, expires: new Date(claims.exp * 1000), refreshAt: new Date(claims.exp * 1000 - Math.min(30000, Math.max(0, (claims.exp - claims.iat) * 200))) };
 }
 export async function readCredentials(response: Response) {
   const result = await response.json();

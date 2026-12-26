@@ -40,8 +40,8 @@ export async function adminFixture() {
         const [, mangaId, chapterId, isPages] = match;
         const payload = req.headers.authorization?.split('.')[1];
         let claims; try { claims = JSON.parse(Buffer.from(payload ?? '', 'base64url')); } catch {}
-        const session = auth.sessions.get(claims?.sid);
-        if (!session || session.revoked) return json(401, { error: { code: 'UNAUTHORIZED' } });
+        const session = auth.accounts.get(claims?.sub);
+        if (!session || session.user.status !== 'ACTIVE') return json(401, { error: { code: 'UNAUTHORIZED' } });
         requests.push({ path, method: req.method });
         const manga = mangas.find((item) => item.id === mangaId);
         if (!manga) return json(404, {});

@@ -1,43 +1,32 @@
 # Server-side authentication and upload recovery
 
-## Root cause and scope
+## Stateless RS256 contract (2026-12-26)
 
-The old Server Actions independently read the same browser refresh cookie. Two requests could both send token R0: Nest committed R0 -> R1 for the first request, then detected R0 replay and revoked the session for the second. Browser cookie persistence and a Promise per component/request cannot coordinate tabs or instances. The production timestamps supplied with the task are consistent with this race; they do not alone prove which requests replayed R0.
+The backend `TokenService` now issues RS256 access JWTs with `sub`, `tokenUse='access'`, `iat` and `exp`. Login and refresh use the stateless methods in `AuthService`; the older backend `SessionService` still contains the legacy rotation implementation but is not used by these endpoints. Access JWTs have no `sid` or role claim.
 
-The local real-Nest test reproduces this exact sequence: simultaneous refresh calls return 200/401 and a still-live session is revoked. The replacement passes 100 callers through four pools with a 2-second JWT TTL; exactly one replacement is created and the session stays active. Nest JWT guards, rotation, replay detection, expiration settings and RBAC are unchanged. No backend source changes or production access are needed.
+- Login POSTs email/password and reads `data.accessToken`, `data.user` and the HttpOnly `refreshToken` Set-Cookie header server-side.
+- Refresh POSTs `{}` with the backend refresh cookie, receives an access token without a user object, and receives the **same** refresh JWT with the **same** cookie expiry. The BFF checks subject, refresh-token equality and absolute expiry. Refresh does not extend the BFF cookie or session lifetime.
+- Backend logout/revoke endpoints only clear the backend cookie. They cannot revoke stateless JWTs. BFF logout deletes its own session row and clears browser cookies, without making a backend revocation call. A concurrent refresh cannot complete after the row is deleted.
+- The BFF generates its own random 256-bit session ID and stores only its hash. It neither derives an ID from JWT claims nor invents a backend session identifier.
+- Roles and account status come from the protected user endpoint; backend guards remain responsible for signature verification and authorization. Parsing trusted backend JWT responses in the BFF is not signature verification.
 
-Before:
+### Schema compatibility
 
-```mermaid
-sequenceDiagram
-  Browser->>Next instance A: Access + refresh cookies
-  Browser->>Next instance B: Same cookies
-  Next instance A->>Nest: Refresh R0
-  Nest-->>Next instance A: Access A1, refresh R1
-  Next instance B->>Nest: Refresh R0
-  Nest-->>Next instance B: Replay: revoke session, 401
-```
+Migration `002.up.sql` makes the legacy `backend_session_id` column nullable. It preserves the column and existing data; new inserts omit it. Run `npm run session:migrate` against the dedicated BFF store before starting this frontend. Migration 002 has been applied to the configured local BFF database without changing existing rows. Other environments still require the owner migration before this frontend starts.
 
-After:
+Encryption AAD now uses only the BFF session hash, user ID and credential purpose. Existing rows encrypted with the old backend-session context fail closed and require login again. No bulk deletion or conversion is performed. Migration 002 rollback fails safely if NULL values remain; it never fabricates identifiers or removes rows to satisfy the old constraint.
 
-```mermaid
-sequenceDiagram
-  Browser->>Next BFF: Random HttpOnly session ID
-  Next BFF->>PostgreSQL session DB: Hash ID; read encrypted credentials
-  Next BFF->>PostgreSQL session DB: Claim ready + version V -> refreshing + attempt ID (commit)
-  Note over Next BFF,PostgreSQL session DB: Competing instances poll; they cannot claim version V
-  Next BFF->>Nest: Refresh once, server-only R0
-  Nest-->>Next BFF: A1 and R1
-  Next BFF->>PostgreSQL session DB: CAS attempt + V; encrypt both tokens; version V+1 (commit)
-  PostgreSQL session DB-->>Next BFF: Waiters read V+1
-  Next BFF->>Nest: Protected API with A1
-  Nest-->>Next BFF: Data
-  Next BFF-->>Browser: Data only
-```
+### Diagnosing a login 503
 
-## Follow-up completion
+A backend login can return 200 while the BFF INSERT fails. `SessionService.create` now reports fixed diagnostic reasons such as `SessionSchemaUpgradeRequired` for SQLSTATE 23502 on the legacy backend ID, `SessionStorePermissionDenied`, or `SessionStoreAuthenticationFailed`. It discards database error text and failed-row detail, which may contain credentials. The login request ID is preserved through the insert diagnostic.
 
-NestJS continues to store only its existing refresh-token hashes and session metadata for rotation/replay detection. No raw-token store, new Nest persistence or backend migration was added. Encrypted recoverable credentials live only in the Next.js BFF session database described below.
+Both `/api/session-health` and `npm run session:health` validate required session columns, nullable legacy backend ID, schema access and every required DML privilege. A store with migration 001 alone is unhealthy even if a SELECT works. The CLI health/migration scripts now load Next environment files, so local configuration matches the application. Migration still requires an explicit owner URL; the runtime role never performs DDL or invents a backend ID.
+
+### Verification
+
+`npm run test:session:stateless` tests real RS256 JWTs through a local HTTP backend fixture and an in-memory BFF repository. It covers login/cookie/restore/logout, actual access expiry, concurrent refresh, unchanged refresh token/expiry, identity mismatch, logout racing refresh, and live admin-role/status checks. It does not require or modify a database. For an opt-in real local browser/backend/PostgreSQL test, run `NEXUS_LOCAL_SESSION_E2E=1 npm run test:session:local`; it creates a fresh test account and only ages/deletes its own BFF session. See the latest [validation record](server-side-sessions-validation.md) for actual results.
+
+The PostgreSQL, real-backend and browser suites require disposable isolated test databases and exercise database writes/cleanup. They must not run against existing user data. The dated validation record documents the previous stateful backend; it is not validation of the current contract.
 
 Login/logout now notifies sibling tabs through a storage event containing only a random change UUID. Focus/visibility also rechecks the server session, with no token or user data stored in localStorage. A background focus recheck preserves the mounted UI while verifying identity. Old restore responses cannot overwrite a newer login/logout. Restore only deletes legacy cookies when present; ordinary checks leave cookies unchanged, avoiding needless Server Action cache/UI refreshes.
 
@@ -48,13 +37,13 @@ Reader layout changes now preserve the requested reading page independently of t
 ## Invariants and failure handling
 
 - The browser holds 256 random bits in `nexus-manga:session`. SHA-256 of that ID is the primary key. Legacy token cookies are cleared on restore/login/logout and never imported.
-- AES-256-GCM uses a fresh 96-bit nonce and 128-bit authentication tag. AAD binds session hash, user ID, backend session ID and access/refresh purpose. Copying ciphertext between sessions or token fields fails authentication. See [Node crypto](https://nodejs.org/api/crypto.html).
+- AES-256-GCM uses a fresh 96-bit nonce and 128-bit authentication tag. AAD binds BFF session hash, user ID and access/refresh purpose. Copying ciphertext between sessions or token fields fails authentication. See [Node crypto](https://nodejs.org/api/crypto.html).
 - PostgreSQL conditional UPDATE acquires a row lock and rechecks the predicate after concurrent updates. Claim and completion each commit separately. No transaction or database connection is held during an upload or refresh HTTP request. See [PostgreSQL UPDATE](https://www.postgresql.org/docs/18/sql-update.html).
 - Claim has a 20-second deadline, backend auth request timeout is 10 seconds, waiter budget is 12 seconds. Waiters return 503 if still pending; they never take over a refresh. Expired claims become invalid, never ready.
 - The access preflight margin is min(30 seconds, 20% of the JWT lifetime). This supports short test TTLs without repeated refreshes by waiters. Keep VPS clocks synchronized.
-- Completion requires matching version, attempt, refreshing state and live deadlines. Logout commits a revoked tombstone before remote revocation, so an in-flight refresh cannot resurrect it. Backend revocation is best effort and uses the existing revoke endpoint; this endpoint accepts a consumed token to locate its session, without refreshing.
-- Timeout, broken connection, malformed rotation response, identity mismatch or failed completion invalidates the attempt and requires login. If the database is unavailable during invalidation, the already-committed refreshing record prevents reuse and later expires closed. If completion committed but its acknowledgement was lost, the request still fails closed and best-effort backend revocation invalidates the issued credentials. No old refresh is retransmitted.
-- An ordinary protected API/database outage preserves ready credentials. 401/403 from a validated user lookup invalidates that version. A delayed 401 from version V reads V+1 without forcing another rotation.
+- Completion requires matching version, attempt, refreshing state and live deadlines. Logout deletes the row, so an in-flight refresh cannot resurrect it.
+- Timeout, broken connection, malformed refresh response, identity mismatch or failed completion invalidates the attempt and requires login. If the database is unavailable during invalidation, the committed refreshing record later expires closed. The BFF does not claim to revoke backend JWTs after a failure.
+- An ordinary protected API/database outage preserves ready credentials. 401/403 from a validated user lookup invalidates that version. A delayed 401 from version V reads V+1 without forcing another refresh.
 - All authentication entry points are Server Actions. An explicit exact Origin check (plus cross-site Fetch Metadata rejection) supplements Next's built-in Server Action protections, including login/logout/restore. No CORS wildcard or permissive `allowedOrigins` is introduced.
 - Only a structured Nest `UNAUTHORIZED` 401 is retried, at most once. In the reviewed users/mangas/genres routes this is emitted before controller writes by authentication/authorization guards. A gateway/unknown 401, network failure, timeout or 5xx never triggers a write retry. Preserve this invariant when adding protected routes; business handlers must not emit this code after writing.
 - Logs contain requestId, endpoint without query, status, stage and fixed reason codes. No credential, cookie, SQL error object, password, encryption key or raw backend error is logged by the session modules.
@@ -142,9 +131,9 @@ Each protected request checks the store and proactively refreshes before dispatc
 
 401/403/429/503 pauses the queue; per-chapter results and selected files remain in the current tab. The expired-session link rechecks auth and opens the sign-in page. Upload windows stay mounted while signed out, are hidden from other accounts, and stop before another chapter when the account changes. Sign in to the same account, reopen the window, then choose continue; successful chapters are not resent. Closing/reloading the tab or explicitly closing the upload window loses File objects and in-memory progress; reselecting the folder rechecks existing chapters before sending anything.
 
-Unknown multipart outcomes remain blocked until a server read confirms the chapter exists. An absent result does not prove an earlier request has stopped. Automatic retries of those entries remain disabled; operator investigation may be needed if no result ever appears. Cross-client exactly-once delivery is not claimed without backend idempotency keys. Already-dispatched writes can complete during logout. Remote revoke may fail during a backend outage, but local revocation prevents BFF reuse; the UI reports the failure.
+Unknown multipart outcomes remain blocked until a server read confirms the chapter exists. An absent result does not prove an earlier request has stopped. Automatic retries of those entries remain disabled; operator investigation may be needed if no result ever appears. Cross-client exactly-once delivery is not claimed without backend idempotency keys. Already-dispatched writes can complete during logout. If local session deletion fails, the browser cookie is still cleared and the UI reports that the BFF session could not be deleted.
 
-A crash/timeout during rotation can require login even if the backend successfully rotated. This is deliberate: no safe recovery protocol exists in the unchanged backend. Key changes invalidate sessions; this initial implementation supports one active encryption key, so rotate it through a coordinated sign-in reset. Healthcheck verifies configuration shape/access, not the ability to decrypt every existing row. Keep clocks synchronized and cap instance count/pool use for the VPS.
+A crash/timeout during refresh currently requires login even though the stateless refresh token remains reusable at the backend. The BFF conservatively retains its existing fail-closed attempt policy. Key changes invalidate sessions; this initial implementation supports one active encryption key, so rotate it through a coordinated sign-in reset. Healthcheck verifies configuration shape/access, not the ability to decrypt every existing row. Keep clocks synchronized and cap instance count/pool use for the VPS.
 
 ## Validation commands
 
@@ -181,7 +170,7 @@ Set `NEXUS_TEST_API_ROOT` if the backend is elsewhere. Run backend `npm test`, `
 
 ## Full end-to-end verification
 
-`npm run test:e2e:full` covers Chromium -> production Next -> real Nest -> PostgreSQL -> local HTTPS S3 transport. Only the external object-storage endpoint is substituted; the Nest guards, JWT rotation, upload parsing, storage SDK calls and chapter/page database writes are real. It uses JWT TTL 2 seconds and deliberately revokes the session while chapter 2 is authorized, then verifies chapter 3 stops, account B cannot resume account A's window, and account A can resume all five chapters. Assertions require exactly five chapters, ten distinct pages, ten storage PUTs, unchanged IDs for the first two completed chapters, successful final logout, and opening the published chapter with images fetched from the HTTPS storage endpoint.
+`npm run test:e2e:full` covers Chromium -> production Next -> real Nest -> PostgreSQL -> local HTTPS S3 transport. Only the external object-storage endpoint is substituted; the Nest guards, stateless JWT authentication, upload parsing, storage SDK calls and chapter/page database writes are real. It uses JWT TTL 2 seconds and deliberately invalidates the BFF session while chapter 2 is authorized, then verifies chapter 3 stops, account B cannot resume account A's window, and account A can resume all five chapters. Assertions require exactly five chapters, ten distinct pages, ten storage PUTs, unchanged IDs for the first two completed chapters, successful final logout, and opening the published chapter with images fetched from the HTTPS storage endpoint.
 
 Prerequisites: Node.js compatible with the projects, Docker, OpenSSL, Playwright Chromium, a production frontend build, and the sibling backend already built. Use the disposable PostgreSQL 18 test container above and wait for `pg_isready` before running tests. The full test creates/migrates only `bff_full_api_test` and `bff_full_session_test` on that test PostgreSQL server; it uses generated test certificates and fake storage credentials. It cleans its users/manga/session records, processes, HTTPS service and temporary files on completion. It never contacts production R2.
 

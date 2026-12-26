@@ -16,7 +16,7 @@ export async function login(email: string, password: string): Promise<AuthResult
     const response = await tokenRequest("/auth/login", { email: email.trim().toLowerCase(), password }, requestId);
     if (!response.ok) return { user: null, status: response.status, error: response.status === 401 ? "Email hoặc mật khẩu chưa đúng. Vui lòng thử lại." : response.status === 429 ? "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau." : "Không thể đăng nhập lúc này. Vui lòng thử lại." };
     const service = sessions();
-    const created = await service.create(response);
+    const created = await service.create(response, requestId);
     const previous = (await cookies()).get(sessionCookie)?.value;
     if (previous) await service.logout(previous, requestId).catch(() => {});
     await saveSessionCookie(created.id, created.expires);
@@ -69,6 +69,6 @@ export async function logout(): Promise<{ error?: string }> {
     if (id) await sessions().logout(id, randomUUID());
     return {};
   } catch {
-    return { error: "Đã đăng xuất trên trình duyệt này. Chưa thể xác nhận thu hồi phiên trên máy chủ." };
+    return { error: "Đã xóa cookie trên trình duyệt này. Chưa thể xóa phiên BFF trên máy chủ." };
   } finally { await clearCookies(); }
 }

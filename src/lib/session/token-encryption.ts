@@ -9,7 +9,7 @@ function key() {
   return result;
 }
 
-// Bind ciphertext to its session, account, backend session and credential type.
+// Bind ciphertext to its BFF session, account and credential type.
 export function encryptToken(token: string, context: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key(), iv);

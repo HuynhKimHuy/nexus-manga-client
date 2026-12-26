@@ -49,7 +49,7 @@ test('browser receives one opaque Secure HttpOnly cookie; two tabs survive JWT e
     if (response.request().method() === 'POST') replies.push(await response.text().catch(() => ''));
   });
   try {
-    await login(page);
+    fixture.mode = 'ok'; await login(page);
     const cookies = (await context.cookies()).filter(cookie => cookie.name.startsWith('nexus-manga:'));
     assert.equal(cookies.length, 1); assert.equal(cookies[0].name, 'nexus-manga:session');
     assert.match(cookies[0].value, /^[A-Za-z0-9_-]{43}$/);
@@ -68,7 +68,7 @@ test('browser receives one opaque Secure HttpOnly cookie; two tabs survive JWT e
     await page.getByRole('button', { name: 'Đăng xuất', exact: true }).last().click();
     await page.getByLabel('Email', { exact: true }).waitFor();
     assert.ok(!(await context.cookies()).some(cookie => cookie.name === 'nexus-manga:session'));
-    assert.equal((await db.query('SELECT refresh_state FROM bff_session.sessions WHERE id_hash=$1', [hash])).rows[0].refresh_state, 'revoked');
+    assert.equal((await db.query('SELECT refresh_state FROM bff_session.sessions WHERE id_hash=$1', [hash])).rowCount, 0);
     assert.ok(replies.every(body => !body.includes('accessToken') && !body.includes('refreshToken')));
     const combinedLogs = serverLogs.join('');
     for (const token of fixture.tokens.keys()) assert.ok(!combinedLogs.includes(token));
@@ -89,12 +89,12 @@ test('upload window preserves selected files and completed chapters across reaut
       const chapter = join(directory, `Chapter ${number}`); await mkdir(chapter);
       await writeFile(join(chapter, '1.png'), Buffer.from('89504e470d0a1a0a00000000', 'hex'));
     }
-    await login(page);
+    fixture.mode = 'ok'; await login(page);
     await page.goto(origin + '/dashboard/manage');
     await page.getByRole('link', { name: 'Quản lý chương', exact: true }).click();
     await page.getByRole('button', { name: 'Nhập thư mục', exact: true }).click();
     await page.getByLabel('Chọn thư mục truyện', { exact: true }).setInputFiles(directory);
-    fixture.afterWrite = chapter => { if (chapter.number === '2') for (const session of fixture.sessions.values()) session.revoked = true; };
+    fixture.afterWrite = chapter => { if (chapter.number === '2') fixture.mode = 'expired'; };
     await page.getByRole('button', { name: 'Upload và xuất bản', exact: true }).click();
     const window = page.getByRole('region', { name: 'Cập nhật Session Upload Test', exact: true });
     await window.getByText('Phiên đăng nhập đã hết hạn.', { exact: false }).last().waitFor();
@@ -105,7 +105,7 @@ test('upload window preserves selected files and completed chapters across reaut
     await page.getByLabel('Mật khẩu', { exact: true }).fill('password123');
     await page.getByRole('button', { name: 'Đăng nhập', exact: true }).click();
     await page.getByText('Đã đăng nhập', { exact: true }).waitFor();
-    fixture.afterWrite = () => {};
+    fixture.mode = 'ok'; fixture.afterWrite = () => {};
     await window.getByRole('button', { name: 'Tải tiếp / thử lại chương lỗi', exact: true }).click();
     await window.getByText('Đã hoàn tất lượt tải.', { exact: false }).waitFor();
     assert.equal(fixture.writes.size, 5);

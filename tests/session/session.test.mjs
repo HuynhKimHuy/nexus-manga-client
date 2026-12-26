@@ -94,8 +94,8 @@ test('login stores only an opaque cookie, hashed ID and encrypted tokens; restor
     assert.equal((await auth.restoreSession()).user.id, userA.id);
     assert.deepEqual(await auth.logout(), {});
     assert.equal(client.values.size, 0);
-    assert.equal((await row(id)).refresh_state, 'revoked');
-    assert.equal(backend.revokeCalls, 1);
+    assert.equal(await row(id), undefined);
+    assert.equal(backend.revokeCalls, 0);
   });
 });
 
@@ -141,7 +141,7 @@ test('cross-site and missing Origin cannot login, register, restore, logout or m
       await assert.rejects(auth.logout(), { reason: 'CsrfRejected' });
     });
   }
-  assert.equal(backend.sessions.size, 0);
+  assert.equal(backend.accounts.size, 0);
 });
 
 test('registration validates input and reports API errors without creating a session', async () => {
@@ -188,7 +188,7 @@ test('two accounts and 100 callers never exchange access or refresh credentials'
   const results = await Promise.all(Array.from({ length: 100 }, async (_, index) => {
     const session = sessions[index % 2]; const credential = await service().valid(session.id, randomUUID());
     const claims = JSON.parse(Buffer.from(credential.token.split('.')[1], 'base64url'));
-    assert.equal(claims.sub, session.user.id); assert.equal(claims.sid, session.raw.session.sid);
+    assert.equal(claims.sub, session.user.id); assert.equal(claims.tokenUse, 'access'); assert.equal(Object.hasOwn(claims, 'sid'), false);
     return credential;
   }));
   assert.equal(backend.refreshCalls, 2);
@@ -204,7 +204,7 @@ for (const mode of ['expired', 'disconnect', 'unavailable']) test(`refresh ${mod
   assert.equal((await row(session.id)).refresh_token, null);
 });
 
-test('explicit timeout after rotation invalidates the attempt without another refresh', async () => {
+test('explicit timeout after refresh invalidates the attempt without another refresh', async () => {
   const session = await create(); await expireAccess(session.id);
   const original = globalThis.fetch;
   globalThis.fetch = async (...args) => {
@@ -227,21 +227,21 @@ test('crash after claim leaves durable state; new instance never takes over the 
   assert.equal((await row(session.id)).failure_reason, 'RefreshOutcomeUnknown');
 });
 
-test('backend rotation followed by a database save failure cannot reuse the consumed token', async () => {
+test('refresh followed by a database save failure invalidates the BFF session', async () => {
   const session = await create(); await expireAccess(session.id);
   class SaveFailure extends SessionRepository { async complete() { throw new Error('test persistence loss'); } }
   await assert.rejects(new SessionService(new SaveFailure()).valid(session.id, randomUUID()), { status: 401 });
   await assert.rejects(service().valid(session.id, randomUUID()), { status: 401 });
   assert.equal(backend.refreshCalls, 1);
-  assert.equal(backend.sessions.get(session.raw.session.sid).revoked, true);
+  assert.equal(backend.revokeCalls, 0);
 });
 
 test('a lost completion acknowledgement never sends the prior refresh token again', async () => {
   const session = await create(); await expireAccess(session.id);
   class AckLost extends SessionRepository { async complete(...args) { await super.complete(...args); throw new Error('test acknowledgement lost'); } }
   await assert.rejects(new SessionService(new AckLost()).valid(session.id, randomUUID()), { status: 401 });
-  assert.equal(backend.tokens.get(session.raw.token).used, true);
-  assert.equal(backend.sessions.get(session.raw.session.sid).refreshes, 1);
+  assert.ok(backend.tokens.has(session.raw.token));
+  assert.equal(session.raw.account.refreshes, 1);
 });
 
 test('logout concurrent with refresh cannot resurrect the session', async () => {
@@ -250,16 +250,15 @@ test('logout concurrent with refresh cannot resurrect the session', async () => 
   while (backend.refreshCalls === 0) await new Promise(resolve => setTimeout(resolve, 5));
   await service().logout(session.id, randomUUID());
   await assert.rejects(refreshing, { status: 401 });
-  assert.equal((await row(session.id)).refresh_state, 'revoked');
-  assert.equal((await row(session.id)).refresh_token, null);
-  assert.equal(backend.sessions.get(session.raw.session.sid).revoked, true);
+  assert.equal(await row(session.id), undefined);
+  assert.equal(backend.revokeCalls, 0);
 });
 
-test('session expiry and backend revocation require login', async () => {
+test('session expiry and rejected backend credentials require login', async () => {
   const expired = await create();
   await db.query("UPDATE bff_session.sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id_hash=$1", [sessionHash(expired.id)]);
   await assert.rejects(service().valid(expired.id, randomUUID()), { status: 401 });
-  const revoked = await create(); revoked.raw.session.revoked = true;
+  const revoked = await create(); backend.mode = 'expired';
   await assert.rejects(authenticatedFetch({ id: revoked.id, service: service() }, `/users/${userA.id}`), { status: 401 });
   assert.equal((await row(revoked.id)).refresh_state, 'invalid');
 });
@@ -333,7 +332,7 @@ test('upload queue spans repeated expirations, pauses, logs in again and resumes
       loadExisting: () => admin.loadAdminChapters(userA.id),
       upload: async chapter => {
         const id = client.values.get(sessionCookie); await expireAccess(id);
-        if (++uploads === 3) backend.sessions.get((await row(id)).backend_session_id).revoked = true;
+        if (++uploads === 3) { await service().logout(id, randomUUID()); }
         const body = new FormData(); body.set('number', chapter.number); body.set('images', new File(['test'], '1.png', { type: 'image/png' }));
         return uploadChapter(body);
       } };
@@ -347,11 +346,11 @@ test('upload queue spans repeated expirations, pauses, logs in again and resumes
   });
 });
 
-test('login persistence failure revokes issued backend credentials without setting a cookie', async () => {
+test('login persistence failure returns 503 without claiming backend JWT revocation', async () => {
   class InsertFailure extends SessionRepository { async insert() { throw new Error('test write failure'); } }
   const raw = backend.credentials(userA);
   await assert.rejects(new SessionService(new InsertFailure()).create(backend.response(raw)), { status: 503 });
-  assert.equal(raw.session.revoked, true);
+  assert.equal(backend.revokeCalls, 0);
 });
 
 test('session/account ciphertext swaps fail closed without sending a refresh request', async () => {
